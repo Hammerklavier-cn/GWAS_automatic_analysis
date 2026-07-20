@@ -207,7 +207,7 @@ if __name__ == "__main__":
 
     ## 2. filter HWE
     print("Visualising HWE...")
-    os.makedirs("./hwe_visualisation")
+    os.makedirs("./hwe_visualisation", exist_ok=True)
     with ProcessPoolExecutor() as pool:
         for output in outputs:
             progress_bar.print_progress(
@@ -253,7 +253,7 @@ if __name__ == "__main__":
     ## 3. filter MAF
     ### visualisation
     print("Visualising MAF...")
-    os.makedirs("./maf_visualisation")
+    os.makedirs("./maf_visualisation", exist_ok=True)
     with ProcessPoolExecutor() as pool:
         for output in outputs:
             progress_bar.print_progress(
@@ -399,9 +399,9 @@ if __name__ == "__main__":
 
     print("")
     print("Performing GWAS analysis & visualisation...")
-    os.makedirs("assoc_pictures")
+    os.makedirs("assoc_pictures", exist_ok=True)
     print("Phenotype files:", pheno_files)
-    os.mkdir("assoc_results")
+    os.makedirs("assoc_results", exist_ok=True)
 
     output_cache2: list[tuple[Gender, str, str, str]] = []
 
@@ -513,7 +513,7 @@ if __name__ == "__main__":
     ## 4. Generate summary
     print("")
     print("Generating summary...")
-    os.mkdir("summary")
+    os.makedirs("summary", exist_ok=True)
 
     generate_quantitative_summary(
         [
