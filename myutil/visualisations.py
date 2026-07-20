@@ -340,10 +340,10 @@ def assoc_mperm_visualisation(
         alpha will be marked.
 
         The other shows P values of the assoc results. Threshold is alpha / n .
-    
+
     Parameters:
         file_path (str):
-            Path to the `plink --assoc mperm=<int>` result (**without .qassoc extension**). 
+            Path to the `plink --assoc mperm=<int>` result (**without .qassoc extension**).
             The association result is expected to be in `.qassoc` format.
         output_path (str):
             Path to the output file (without file extension).
