@@ -389,8 +389,10 @@ if __name__ == "__main__":
                 fm.output_name_temp_root + "_standardised", path
             )
         case None, str() as path:
-            pheno_files = [(file, os.path.splitext(os.path.basename(file))[0])
-                           for file in os.listdir(path) if file.endswith(".txt")]
+            pheno_files = [(
+                os.path.splitext(file)[0],
+                os.path.join(path, file)
+            ) for file in os.listdir(path) if file.endswith(".txt")]
         case _:
             logger.fatal("Theoratically impossible!")
             sys.exit(1)
