@@ -2,7 +2,6 @@ import os
 import sys
 import subprocess
 import logging
-from typing import Literal
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -22,7 +21,7 @@ def missing(
     input_name: str,
     save_path_name: str,
     ethnic: str | None = None,
-    gender: Literal["Men", "Women"] | None = None
+    gender: Gender | None = None
 ) -> None:
     """
     Visualise missing data proportions.
