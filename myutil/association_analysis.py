@@ -232,10 +232,58 @@ Returns:
         plink_path,
         "--bfile", input_prefix,
         # force sex to be included as an covariant; include intercept in the report
-        "--logistic", "intercept", "sex", "hide-covar"
-    ] + (["--mperm", str(mperm)] if mperm else []) + \
+        "--logistic", "intercept", "sex", "hide-covar", "genotypic"
+    ] + ([f"mperm={mperm}"] if mperm else []) + \
     (["--covar", covariates, "keep-pheno-on-missing-cov"] if covariates else []) + \
     ["--pheno", phenotype_info_file] + \
+    ["--out", output_prefix]
+
+    try:
+        subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.CalledProcessError:
+        return False
+    return True
+
+def linear_regression(
+    plink_path: str,
+    input_prefix: str,
+    phenotype_info_file: str,
+    output_prefix: str,
+    *,
+    covariates: str | None = None,
+    mperm: int | None = None,
+) -> bool:
+    """
+    Perform a linear regression analysis using PLINK.
+
+    This function executes a linear regression analysis on the given input file using the PLINK tool. It generates an output file containing the results of the analysis.
+
+    Args:
+        plink_path (str):
+            Path to the PLINK executable.
+        input_prefix (str):
+            Prefix of the input PLINK binary files.
+        phenotype_info_file (str):
+            Path to the phenotype information file.
+        output_prefix (str):
+            Prefix for the output files.
+        covariates (str | None, optional):
+            Path to the covariates file to include in the analysis. Defaults to None.
+        mperm (int | None, optional):
+            Number of permutations to perform. Defaults to None.
+
+    Returns:
+        bool:
+            True if the analysis was successful, False otherwise.
+    """
+
+    command = [
+        plink_path,
+        "--bfile", input_prefix,
+        "--pheno", phenotype_info_file,
+        "--linear", "intercept", "sex", "hide-covar", "genotypic"
+    ] + ([f"mperm={mperm}"] if mperm else []) \
+    + (["--covar", covariates, "keep-pheno-on-missing-cov"] if covariates else []) + \
     ["--out", output_prefix]
 
     try:
@@ -430,53 +478,6 @@ def result_filter_old(
 
     return gender, ethnic, phenotype, assoc_passed # type: ignore
 
-def linear_regression(
-    plink_path: str,
-    input_name: str,
-    phenotype_name: str,
-    phenotype_info_path: str,
-    output_name: str,
-    gender: Gender = Gender.UNKNOWN,
-    ethnic: str | None = None,
-) -> str | None:
-    """
-    Perform a linear regression analysis using PLINK for a quantitive phenotype.
-
-    It will generate a `.assoc.linear` file, which contains the results of the linear regression analysis.
-
-    Args:
-        plink_path (str):
-            The path to the PLINK executable.
-        input_name (str):
-            The name of the input file.
-        phenotype_name (str):
-            The name of the phenotype.
-        phenotype_info_path (str):
-            The path to the phenotype information file.
-        output_name (str):
-            Name of the output file.
-        gender (Gender):
-            The gender of the individuals. Defaults to None.
-        ethnic (str | None, optional):
-            The ethnicity of the individuals. Defaults to None.
-    Returns:
-        str | None:
-            The name of the output file (extension excluded).
-    Generate Files:
-        %(output_name)s.assoc.linear
-    """
-    logging.info(
-        "Performing a linear regression analysis using PLINK for a quantitive phenotype `%s`\
-within %s %s population...", phenotype_name, gender.value, ethnic
-    )
-    try:
-        command = [
-            plink_path,
-            "--bfile"
-        ]
-    except:
-        pass
-    pass
 
 def multidimensional_scaling(
     plink_path: str,
