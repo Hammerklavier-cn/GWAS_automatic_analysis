@@ -111,7 +111,7 @@ def binary_association(
         "--assoc",
     ] + (
         [] if mperm is None
-        else ["--mperm", str(mperm)]
+        else [f"mperm={mperm}"]
     ) + [
         "--out", output_prefix
     ]
