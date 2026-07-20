@@ -86,7 +86,7 @@ def divide_pop_by_ethnic(
     pattern = r".*meaning.*|.*mean.*"
     for col_name in eth_ref.columns:
         if re.match(pattern, col_name, re.IGNORECASE):
-            eth_ref.rename({col_name: "meaning"})
+            eth_ref = eth_ref.rename({col_name: "meaning"})
             break
     else:
         logger.error(f"No {pattern} column found in %s", reference_path)
