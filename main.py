@@ -157,7 +157,7 @@ if __name__ == "__main__":
             )
             futures.append(
                 pool.submit(
-                    vislz.minor_allele_frequency,
+                    vislz.missing,
                     fm,
                     output[2],
                     os.path.join(os.path.dirname(
