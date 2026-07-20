@@ -50,7 +50,7 @@ def principle_component_analysis(
         plink_path,
         "--bfile", input_name,
         "--extract", indep_snp_path,
-        "--pca", n_components,
+        "--pca", str(n_components),
         "--out", output_name,
     ]
     try:
