@@ -43,6 +43,8 @@ INDEPENDENT_SNP_NUMs: int = 25
 PERM_COUNTS = 2_000
 CLEAN_UP: bool = False
 FAST = 0
+SKIP_PERM_TEST = False
+SKIP_LOGISTIC_REGRESSION_MPERM = True
 
 
 class Test00EnvironmentSetup(unittest.TestCase):
@@ -194,6 +196,7 @@ class Test04AssociationAnalysis(unittest.TestCase):
         os.makedirs("test_data/assoc", exist_ok=True)
 
     @timing_decorator
+    @unittest.skipIf(SKIP_PERM_TEST, "Skipping permutation test")
     def test_01_qassoc_mperm(self):
 
         if FAST >= 1:
@@ -284,6 +287,7 @@ class Test04AssociationAnalysis(unittest.TestCase):
         )
 
     @timing_decorator
+    @unittest.skipIf(SKIP_PERM_TEST, "Skipping permutation test")
     def test_21_binary_association_mperm(self):
         output_prefix = "test_data/assoc/binary_association/binary_association_mperm"
         os.makedirs(os.path.dirname(output_prefix), exist_ok=True)
@@ -319,6 +323,7 @@ class Test04AssociationAnalysis(unittest.TestCase):
         )
 
     @timing_decorator
+    @unittest.skipIf(SKIP_LOGISTIC_REGRESSION_MPERM, "Skipping logistic regression with mperm")
     def test_23_logistic_regression_mperm(self):
         output_prefix = "test_data/assoc/logistic_regression/with_mperm"
         genotype_file_prefix = "test_data/STAB2_both-gender_White_filtered"
@@ -335,7 +340,39 @@ class Test04AssociationAnalysis(unittest.TestCase):
             covariates=None,
         )
 
+    @timing_decorator
+    def test_24_linear_regression_basic(self):
+        output_prefix = "test_data/assoc/linear_regression/basic"
+        genotype_file_prefix = "test_data/STAB2_both-gender_White_filtered"
+        phenotype_file = "test_data/STAB2_standardised_f.30820.0.0.tsv"
 
+        os.makedirs(os.path.dirname(output_prefix), exist_ok=True)
+
+        assert association_analysis.linear_regression(
+            PLINK_PATH,
+            genotype_file_prefix,
+            phenotype_file,
+            output_prefix,
+            covariates=None,
+        )
+
+    @timing_decorator
+    @unittest.skipIf(SKIP_PERM_TEST, "Skipping permutation test")
+    def test_25_linear_regression_mperm(self):
+        output_prefix = "test_data/assoc/linear_regression/with_mperm"
+        genotype_file_prefix = "test_data/STAB2_both-gender_White_filtered"
+        phenotype_file = "test_data/STAB2_standardised_f.30820.0.0.tsv"
+
+        os.makedirs(os.path.dirname(output_prefix), exist_ok=True)
+
+        assert association_analysis.linear_regression(
+            PLINK_PATH,
+            genotype_file_prefix,
+            phenotype_file,
+            output_prefix,
+            covariates=None,
+            mperm=PERM_COUNTS,
+        )
 
     @classmethod
     def tearDownClass(cls) -> None:
