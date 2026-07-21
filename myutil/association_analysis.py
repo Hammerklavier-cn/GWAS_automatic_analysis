@@ -4,7 +4,7 @@ import os
 import re
 import subprocess
 from typing_extensions import deprecated
-from Classes import Gender
+from Classes import Gender, GenotypeGroup, PhenotypeFile, AssociationResult
 from myutil import small_tools
 from typing import Literal
 import pandas as pd
@@ -127,14 +127,12 @@ def binary_association(
 
 def quantitative_association(
     plink_path: str,
-    input_name: str,
-    phenotype_name: str,
-    phenotype_info_path: str,
+    group: GenotypeGroup,
+    phenotype: PhenotypeFile,
     output_name: str,
-    gender: Gender,
-    ethnic: str,
+    *,
     mperm: int | None = None,
-) -> tuple[Gender, str, str, str] | None:
+) -> AssociationResult | None:
     """
     Performs a quantitative association analysis on the given input file.
 
@@ -145,19 +143,21 @@ def quantitative_association(
     Args:
         plink_path (str):
             Path to the plink executable file.
-        input_name (str):
-            Name of the input file.
-        phenotype_name (str | None):
-            Name of the phenotype.
-        phenotype_info_path (str):
-            Path to the phenotype information file.
+        group (GenotypeGroup):
+            Input genotype group; ``group.file_prefix`` is used as the PLINK ``--bfile``.
+        phenotype (PhenotypeFile):
+            Phenotype file (``path``) and label (``name``).
         output_name (str):
             Name of the output file.
+        mperm (int | None):
+            Number of permutations, or None to skip permutation testing.
 
     Returns:
-        tuple (tuple[str, str, str, str] | None):
-            (gender, ethnic, phenotype name, path name of the output file)
+        AssociationResult | None:
+            The association result handle, or None if plink failed.
     """
+    input_name = group.file_prefix
+    phenotype_info_path = phenotype.path
     logging.info("Performing quantitative association analysis...")
     try:
         command = (
@@ -191,10 +191,10 @@ def quantitative_association(
         return
     except Exception as e:
         print(f"An unexpected error occurred: {e}")
-        logging.error(f"Command line: {' '.join(command)}") 
+        logging.error(f"Command line: {' '.join(command)}")
         raise e
     logging.info("Quantitative association analysis completed.")
-    return gender, ethnic, phenotype_name, output_name
+    return AssociationResult(group, phenotype, output_name)
 
 def logistic_regression(
     plink_path: str,
@@ -476,7 +476,7 @@ def result_filter_old(
         assoc_passed = assoc_passed[assoc_passed["NMISS"] > 80]
         assoc_passed = assoc_passed[assoc_passed["R2"] > 0.8]
 
-    return gender, ethnic, phenotype, assoc_passed 
+    return gender, ethnic, phenotype, assoc_passed
 
 
 def multidimensional_scaling(

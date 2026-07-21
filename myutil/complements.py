@@ -2,7 +2,7 @@ import subprocess
 import os, sys, logging
 from typing import Literal, Sequence
 
-from Classes import FileManagement, Gender
+from Classes import FileManagement, Gender, GenotypeGroup, PhenotypeFile, ALL_ETHNIC_GROUPS
 from myutil.small_tools import ProgressBar, create_logger
 from deprecated.sphinx import deprecated
 
@@ -180,11 +180,11 @@ def _work_thread(
 def extract_phenotype_info(
     input_name: str,
     pheno_info_path: str
-) -> list[tuple[str, str]]:
+) -> list[PhenotypeFile]:
     """
     Extract phenotype information from a file,
     generate csvs, containing [FID, IID, phenotype_value].
-    Return a dict of [phenotype_name, generated_csv_path]
+    Return a list of PhenotypeFile.
 
     Assert phenotype name with format `f.[number].[number].[number]`,
     Only the smallest version of first number is used.
@@ -195,13 +195,13 @@ def extract_phenotype_info(
         pheno_info_path (str):
             path to phenotype information file.
     Returns:
-        List (list[tuple[str,str]]):
-            list of [phenotype name, generated split phenotype info file path]
+        list[PhenotypeFile]:
+            one ``PhenotypeFile`` per accepted phenotype column.
     Note:
         Generate Files:
             %(input_name)s_%(f.*.*).txt"""
 
-    generated_files: list[tuple[str,str]] = []
+    generated_files: list[PhenotypeFile] = []
 
     progress_bar = ProgressBar()
 
@@ -355,7 +355,7 @@ def extract_phenotype_info(
             include_header=True,
         )
 
-        generated_files.append((header, f"{input_name}_{header}.tsv"))
+        generated_files.append(PhenotypeFile(header, f"{input_name}_{header}.tsv"))
 
     return generated_files
 
@@ -439,7 +439,7 @@ def gender_complement(
     input_name: str,
     gender_info_path: str,
     gender_reference_path: str
-) -> list[tuple[Gender, str]]:
+) -> list[GenotypeGroup]:
     """
     complement plink-format file with gender information.
 
@@ -454,8 +454,9 @@ def gender_complement(
             Path to gender reference file, which offers reference of gender codings to their meanings.
             The file should be in .csv/.tsv/.xlsx/.xls format.
     Returns:
-        list (Sequence[tuple[Gender, str]]):
-            list of tuples, where each tuple is (Gender, file_path)
+        list[GenotypeGroup]:
+            one ``GenotypeGroup`` (``Gender.BOTH_GENDER``, ``ALL_ETHNIC_GROUPS``) pointing at the
+            complemented PLINK fileset.
     Raises:
         ValueError:
             if gender_info_path is not a valid path
@@ -582,7 +583,7 @@ def gender_complement(
     logger.info("Successfully complemented gender information")
 
     # complement gender information by plink `--update-sex`
-    output_file_names: list[tuple[Gender, str]] = []
+    output_file_names: list[GenotypeGroup] = []
     plink_cmd = [
         plink_path,
         "--bfile", input_name,
@@ -597,6 +598,6 @@ def gender_complement(
         check=True,
     )
     logger.info("Successfully complemented gender information by plink")
-    output_file_names.append((Gender.BOTH_GENDER, f"{input_name}_both-gender"))
+    output_file_names.append(GenotypeGroup(Gender.BOTH_GENDER, ALL_ETHNIC_GROUPS, f"{input_name}_both-gender"))
 
     return output_file_names

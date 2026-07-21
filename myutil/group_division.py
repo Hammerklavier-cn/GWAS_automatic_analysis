@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 from threading import Thread
 import logging, os, sys
 from multiprocessing import Process
-from Classes import FileManagement, Gender
+from Classes import FileManagement, Gender, GenotypeGroup, ALL_ETHNIC_GROUPS
 from typing import Optional
 
 from myutil.small_tools import create_logger
@@ -15,18 +15,18 @@ logger = create_logger("GroupDivisionLogger", level=logging.WARN)
 
 def divide_pop_by_ethnic(
         plink_path: str,
-        input_name: str,
+        group: GenotypeGroup,
         ethnic_info_path: str,
         reference_path: str = "./myutil/ethnic_serial_reference.tsv",
-        original_gender: Gender = Gender.BOTH_GENDER,
         loose_filter: bool = True
-    ) -> list[tuple[Gender, str, str]]:
+    ) -> list[GenotypeGroup]:
     """
     Divide population by ethnicity.
 
     Parameters
-    input_name: str
-        The name of input plink files (without extension).
+    group: GenotypeGroup
+        Input genotype group; ``group.file_prefix`` is subdivided and ``group.gender`` is
+        propagated to every output group.
     ethnic_info_path: str
         The path of ethnic information file.
     reference_path: str
@@ -34,9 +34,12 @@ def divide_pop_by_ethnic(
 
     Returns
     -------
-    list[list[Gender, str, str]]
-        [`Gender`, `ethnic_name`, `file_path`].
+    list[GenotypeGroup]
+        One ``GenotypeGroup`` per ethnicity, with ``file_prefix`` pointing at the
+        ethnicity-specific PLINK fileset.
     """
+    input_name = group.file_prefix
+    original_gender = group.gender
     # read files
     try:
         eth_ref = pl.read_csv(reference_path, separator="\t", infer_schema=False)
@@ -124,7 +127,7 @@ def divide_pop_by_ethnic(
     )
 
     ## Divide population by ethnicity.
-    group_list: list[tuple[Gender, str, str]] = []
+    group_list: list[GenotypeGroup] = []
     ### Divide population into small ethnic groups and save list of individuals in each group.
     ethnic_names = set(eth_ref2.select("meaning").to_series().to_list())
 
@@ -184,7 +187,7 @@ def divide_pop_by_ethnic(
         )
 
 
-        group_list.append((original_gender, ethnic_name, f"{input_name}_{ethnic_name}"))
+        group_list.append(GenotypeGroup(original_gender, ethnic_name, f"{input_name}_{ethnic_name}"))
         logger.info("Successfully divided population by ethnicity: %s", ethnic_name)
 
     return group_list
@@ -195,7 +198,7 @@ def divide_pop_by_gender(
     input_name: str,
     gender_reference_path: str,
     gender_info_path: str
-) -> list[tuple[Gender, str]]:
+) -> list[GenotypeGroup]:
     """
     Divide population by gender.
 
@@ -211,7 +214,7 @@ def divide_pop_by_gender(
 
     # Returns:
 
-    list[tuple[Gender, str]]: _A list of tuples, containing (`Gender`, `relating file path`)._
+    list[GenotypeGroup]: _One group per gender, with ``ethnic`` set to ALL_ETHNIC_GROUPS and ``file_prefix`` pointing at the gender-filtered PLINK fileset._
     """
 
      # generate a .csv file, containing [FID, IID, Sex] columns.
@@ -289,7 +292,7 @@ def divide_pop_by_gender(
     )
 
     # divide plink file by gender
-    output_file_names: list[tuple[Gender, str]] = []
+    output_file_names: list[GenotypeGroup] = []
     logger.info("Filter males...")
     plink_cmd = [
         plink_path,
@@ -306,7 +309,7 @@ def divide_pop_by_gender(
         check=True,
     )
     logger.info("Successfully filtered males.")
-    output_file_names.append((Gender.MALE, f"{input_name}_male"))
+    output_file_names.append(GenotypeGroup(Gender.MALE, ALL_ETHNIC_GROUPS, f"{input_name}_male"))
     logger.info("Filter females...")
     plink_cmd = [
         plink_path,
@@ -323,5 +326,5 @@ def divide_pop_by_gender(
         check=True,
     )
     logger.info("Successfully filtered females.")
-    output_file_names.append((Gender.FEMALE, f"{input_name}_female"))
+    output_file_names.append(GenotypeGroup(Gender.FEMALE, ALL_ETHNIC_GROUPS, f"{input_name}_female"))
     return output_file_names # place holder for mypy check

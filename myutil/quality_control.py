@@ -2,30 +2,31 @@ import os
 import sys
 import logging
 import subprocess
+from dataclasses import replace
 from typing import Optional, Literal
-from Classes import FileManagement, Gender
+from Classes import FileManagement, Gender, GenotypeGroup
 
 
 def filter_high_missingness(
     fm: FileManagement,
-    input_path_name: str,
+    group: GenotypeGroup,
     save_path_name: str,
-    gender: Gender,
-    ethnic: Optional[str],
+    *,
     missingness_threshold: float = 0.02
-) -> tuple[Gender, Optional[str], str] | None:
+) -> GenotypeGroup | None:
     """
     Remove SNPs and individuals with high missingness rate.
 
     Args:
         **fm** (FileManagement): FileManagement object, containing parameters from argparse.
-        **input_path_name** (str): Name of the input file.
+        **group** (GenotypeGroup): Input genotype group; its ``file_prefix`` is filtered.
         **save_path_name** (str): Path name of the output file.
         **missingness_threshold** (float): Threshold of missingness rate.
 
     Returns:
-        tuple[Gender, Optional[str], str]: gender, ethnic, path name of the output file.
+        GenotypeGroup | None: New group with updated ``file_prefix``, or None on failure.
     """
+    input_path_name = group.file_prefix
     logging.basicConfig(level=logging.WARNING,
                         format="%(asctime)s -- %(levelname)s -- %(message)s")
     try:
@@ -55,30 +56,28 @@ def filter_high_missingness(
         return
 
     logging.info("Missingness filtering completed.")
-    return gender, ethnic, save_path_name
+    return replace(group, file_prefix=save_path_name)
 
 
 def filter_maf(
     fm: FileManagement,
-    input_path_name: str,
+    group: GenotypeGroup,
     save_path_name: str,
-    /,
-    gender: Gender,
-    ethnic: str | None,
     *,
     maf_threshold: float = 0.01
-) -> tuple[Gender, str | None, str] | None:
+) -> GenotypeGroup | None:
     """
     Remove SNPs with low minor allele frequency (MAF).
 
     Args:
         **fm** (FileManagement): FileManagement object, containing parameters from argparse.
-        **input_path_name** (str): Name of the input file.
+        **group** (GenotypeGroup): Input genotype group; its ``file_prefix`` is filtered.
         **save_path_name** (str): Path name of the output file.
         **maf_threshold** (float): Threshold of minor allele frequency.
     Returns:
-        **tuple** (tuple[str, str, str] | None): gender, ethnic, path name of the output file. If error ocurred, return None.
+        GenotypeGroup | None: New group with updated ``file_prefix``, or None on failure.
     """
+    input_path_name = group.file_prefix
 
     logging.info(
         "Removing MAF with threshold of %s.", str(maf_threshold)
@@ -107,32 +106,29 @@ def filter_maf(
         )
         return
     logging.info("MAF filtering completed.")
-    return gender, ethnic, save_path_name
+    return replace(group, file_prefix=save_path_name)
 
 
 def filter_hwe(
     fm: FileManagement,
-    input_path_name: str,
+    group: GenotypeGroup,
     save_path_name: str,
-    gender: Gender,
-    ethnic: Optional[str],
+    *,
     hwe_threshold: float = 1e-6
-) -> tuple[Gender, Optional[str], str] | None:
+) -> GenotypeGroup | None:
     """
     Filter SNPs based on Hardy-Weinberg equilibrium (HWE) p-values.
 
     Args:
         fm: FileManagement object containing parameters from argparse.
-        input_path_name: Path to the input PLINK binary fileset (without extension).
+        group: Input genotype group; its ``file_prefix`` is filtered.
         save_path_name: Path prefix for the output files.
-        gender: Gender information to be returned with results.
-        ethnic: Ethnicity information to be returned with results.
         hwe_threshold: HWE p-value threshold (default: 1e-6, recommended for quantitative traits).
 
     Returns:
-        Tuple containing (Gender, ethnic, output_path) if successful, None otherwise.
-        The output_path will be the same as save_path_name (without extension).
+        GenotypeGroup | None: New group with updated ``file_prefix``, or None on failure.
     """
+    input_path_name = group.file_prefix
     logging.info(
         "Removing SNPs with HWE p-value threshold of %s.", str(hwe_threshold)
     )
@@ -158,7 +154,7 @@ def filter_hwe(
         )
         return
     logging.info("HWE filtering completed.")
-    return gender, ethnic, save_path_name
+    return replace(group, file_prefix=save_path_name)
 
 
 def ld_pruning(

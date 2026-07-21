@@ -1,4 +1,5 @@
 from argparse import Namespace
+from dataclasses import dataclass
 from enum import Enum
 import os, logging, sys
 import subprocess
@@ -186,3 +187,54 @@ class Gender(Enum):
             return Gender.UNKNOWN
         else:
             raise ValueError(f"Invalid gender string: {gender_str}")
+
+
+# Sentinel ethnic value used when the population is not subdivided by ethnicity.
+ALL_ETHNIC_GROUPS = "all ethnic groups"
+
+
+@dataclass(frozen=True)
+class GenotypeGroup:
+    """A homogeneous genotype dataset at some stage of the QC/analysis pipeline.
+
+    Represents a group of samples defined by (gender, ethnic) together with the
+    current PLINK ``--bfile`` prefix for their genotype data. ``file_prefix``
+    changes as the group passes through QC filters; ``gender`` and ``ethnic`` do
+    not.
+    """
+    gender: Gender
+    ethnic: str
+    file_prefix: str
+
+    @property
+    def key(self) -> str:
+        """Stable identifier based on (gender, ethnic), ignoring ``file_prefix``."""
+        return f"{self.gender}-{self.ethnic}"
+
+
+@dataclass(frozen=True)
+class PhenotypeFile:
+    """A phenotype information file (FID, IID, value) with a descriptive name.
+
+    Attributes:
+        name: Human-readable phenotype label (e.g. UK Biobank field ``f.1234.0.0``
+            or the stem of a pre-split file).
+        path: Path to the phenotype file consumed by PLINK ``--pheno``.
+    """
+    name: str
+    path: str
+
+
+@dataclass(frozen=True)
+class AssociationResult:
+    """Outcome of a single ``plink --assoc`` run for one (group, phenotype) pair.
+
+    Attributes:
+        group: The genotype group the analysis was run on.
+        phenotype: The phenotype file used.
+        output_prefix: PLINK ``--out`` prefix; ``.qassoc``/``.qassoc.means``/
+            ``.qassoc.mperm`` files are derived from it.
+    """
+    group: GenotypeGroup
+    phenotype: PhenotypeFile
+    output_prefix: str
