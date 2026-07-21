@@ -476,7 +476,7 @@ if __name__ == "__main__":
 
     print("")
     print("Visualising association result")
-    with ProcessPoolExecutor(max_workers=int(cpu_count() * 2 / 3)) as pool:
+    with ProcessPoolExecutor(max_workers=max(1, int(cpu_count() * 2 / 3))) as pool:
         for output in outputs2:
             ## Visualise association
             pool.submit(
