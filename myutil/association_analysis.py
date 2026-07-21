@@ -191,7 +191,7 @@ def quantitative_association(
         return
     except Exception as e:
         print(f"An unexpected error occurred: {e}")
-        logging.error(f"Command line: {' '.join(command)}") # type: ignore
+        logging.error(f"Command line: {' '.join(command)}") 
         raise e
     logging.info("Quantitative association analysis completed.")
     return gender, ethnic, phenotype_name, output_name
@@ -476,7 +476,7 @@ def result_filter_old(
         assoc_passed = assoc_passed[assoc_passed["NMISS"] > 80]
         assoc_passed = assoc_passed[assoc_passed["R2"] > 0.8]
 
-    return gender, ethnic, phenotype, assoc_passed # type: ignore
+    return gender, ethnic, phenotype, assoc_passed 
 
 
 def multidimensional_scaling(

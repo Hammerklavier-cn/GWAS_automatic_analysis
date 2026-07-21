@@ -182,7 +182,7 @@ if __name__ == "__main__":
                 f"Filtering high missingness for {
                     os.path.relpath(output[2])}...",
                 len(outputs),
-                outputs.index(output) + 1  # type: ignore
+                outputs.index(output) + 1
             )
             futures.append(
                 pool.submit(
@@ -493,9 +493,9 @@ if __name__ == "__main__":
                     gender=output[0],
                     ethnic_name=output[1],
                     phenotype_name=output[2],
-                    n=indep_snp_sums[f"{output[0]}-{output[1]}"] # type: ignore
+                    n=indep_snp_sums[f"{output[0]}-{output[1]}"] 
                         if fm.ld_correct_bonferroni
-                        else snp_sums[f"{output[0]}-{output[1]}"], # type: ignore
+                        else snp_sums[f"{output[0]}-{output[1]}"], 
                     alpha=fm.alpha,
                 )
             else:
@@ -506,9 +506,9 @@ if __name__ == "__main__":
                         "assoc_pictures", f"{os.path.basename(output[3])}_assoc"
                     ),
                     *output[0:3],
-                    n=indep_snp_sums[f"{output[0]}-{output[1]}"] # type: ignore
+                    n=indep_snp_sums[f"{output[0]}-{output[1]}"] 
                         if fm.ld_correct_bonferroni
-                        else snp_sums[f"{output[0]}-{output[1]}"], # type: ignore
+                        else snp_sums[f"{output[0]}-{output[1]}"], 
                     alpha=fm.alpha,
                 )
 
@@ -526,9 +526,9 @@ if __name__ == "__main__":
                 gender,
                 ethnic,
                 phenotype,
-                bonferroni_n=indep_snp_sums[f"{output[0]}-{output[1]}"] # type: ignore
+                bonferroni_n=indep_snp_sums[f"{output[0]}-{output[1]}"] 
                     if fm.ld_correct_bonferroni
-                    else snp_sums[f"{output[0]}-{output[1]}"], # type: ignore
+                    else snp_sums[f"{output[0]}-{output[1]}"], 
             ) for (gender, ethnic, phenotype, out_prefix) in outputs2
         ],
         alpha=fm.alpha,
