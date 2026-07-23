@@ -58,7 +58,7 @@ def phenotype_complement(
         end_index = min(now_index + num_cols_per_file - 1, total_count)
         for i in range(now_index, end_index + 1):
             cols_to_read.append(cols_first_appear[i - 1])
-        df = pd.read_csv(input_file, usecols=cols_to_read, low_memory=False) # type: ignore
+        df = pd.read_csv(input_file, usecols=cols_to_read, low_memory=False)
 
         # 替换NA——>-9
         for i in range(len(df.columns) - 1):
@@ -115,20 +115,20 @@ def _work_thread(
         if pheno_info_path.endswith('.tsv'):
             pheno_df = pd.read_csv(
                 pheno_info_path,
-                usecols=[iid_header, header], sep=r"\s+", # type: ignore
+                usecols=[iid_header, header], sep=r"\s+",
                 dtype=pd.StringDtype()
             )
         elif os.path.splitext(pheno_info_path)[-1] == ".csv":
             pheno_df = pd.read_csv(
                 pheno_info_path,
-                usecols=[iid_header, header], sep=r",", # type: ignore
+                usecols=[iid_header, header], sep=r",",
                 dtype=pd.StringDtype()
             )
         else:
             pheno_df = pd.read_csv(
                 pheno_info_path,
                 engine="python",
-                usecols=[iid_header, header], # type: ignore
+                usecols=[iid_header, header],
                 dtype=pd.StringDtype()
             )
         ### 数据清洗 Replace NA and other strings with -9
@@ -361,7 +361,7 @@ def extract_phenotype_info(
 
     # generated_files_queue = Manager().Queue(maxsize=len(accepted_headers)*2)
     # pattern = r"^-*\d+\.?\d*$"
-    # with ProcessPoolExecutor(max_workers=int(float(os.cpu_count())/1.)) as pool: # type: ignore
+    # with ProcessPoolExecutor(max_workers=int(float(os.cpu_count())/1.)) as pool:
     #     count = 0
     #     #-- print(f"\nall headers: {headers} \naccepted headers: {accepted_headers}")
     #     futures: list[FutureClass] = []
