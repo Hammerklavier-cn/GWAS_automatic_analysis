@@ -8,7 +8,7 @@ pub fn standardize(lf: LazyFrame, iid_index: i64) -> PolarsResult<LazyFrame> {
         .select([nth(iid_index).as_expr().alias("FID")])
         .with_column(col("FID").alias("IID"))
         .collect()?
-        .hstack(contents_lf.collect()?.get_columns())?
+        .hstack(contents_lf.collect()?.columns())?
         .lazy();
 
     Ok(res_lf)

@@ -65,7 +65,7 @@ fn main() {
     log::info!("Export to: {}", args.output_path.display());
     log::info!("Separator: {}", args.separator);
 
-    let lf = LazyCsvReader::new(PlPath::from_str(args.input_file.to_str().unwrap()))
+    let lf = LazyCsvReader::new(PlRefPath::from(args.input_file.to_str().unwrap()))
         .with_separator(args.separator as u8)
         .with_has_header(args.has_header)
         .finish()

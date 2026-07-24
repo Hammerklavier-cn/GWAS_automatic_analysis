@@ -5,8 +5,12 @@ edition = "2024"
 authors = ["Hammerklavier-cn <q5vsx3@163.com>"]
 description = "A tool to generate FID column by copying IID column"
 
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
 [dependencies]
-clap = { version = "4.5.38", features = ["derive"] }
+clap = { version = "4.6", features = ["derive"] }
 log = { version = "0.4" }
 env_logger = "0.11"
-polars = { version = "0.50", features = ["avx512", "lazy"] }
+polars = { version = "0.54", features = ["avx512", "lazy", "strings"] }
