@@ -17,6 +17,17 @@ class QassocResult:
         gender (Gender): Gender.
         ethnic_name (str): Ethnicity.
         phenotype_name (str): Name of the phenotype.
+        bonferroni_n (int):
+            Number of tests for computing ``P' = P * bonferroni_n`` (Bonferroni-adjusted
+            raw p-value).  This column is always written to the summary TSV, but
+            **its role depends on whether mperm data is present**:
+
+              - ``mperm_path is None``: ``P'`` is the primary corrected p-value used
+                for significance filtering (``P' < alpha``).
+              - ``mperm_path is not None``: ``PERM_P_2`` (from the ``.mperm`` file,
+                already max(T) familywise-corrected by PLINK) replaces ``P'`` as the
+                significance filter.  ``P'`` is kept as an informational/comparison
+                column only.
 
     Note that file extensions are expected for all three files.
     """
@@ -38,9 +49,14 @@ def generate_quantitative_summary(
     """Generate a summary of the quantitative association analysis, including
     `summary-q.tsv` and `summary-qt_means.tsv` (if `qt_means_path` is not None).
 
+    Significance filtering uses ``PERM_P_2`` when the mperm file is present
+    (max(T) familywise-corrected empirical p-value from PLINK permutation), and
+    falls back to ``P'`` (Bonferroni-corrected raw p-value, ``P * bonferroni_n``)
+    when mperm is absent.
+
     Args:
         qassoc_results (list[QassocResult]): List of QassocResult objects.
-        bonferroni_n (int): Bonferroni's correction factor.
+        alpha (float): Significance threshold.
         output_prefix (str): Prefix for the output files.
     """
     concat_qassoc_results_list: list[pl.DataFrame] = []
@@ -173,6 +189,13 @@ def _concat_qassoc_mperm_mean(
 
     qassoc_df = _parse_qassoc_file(qassoc_result.qassoc_path)
     try:
+        # Compute Bonferroni-adjusted raw p-value: P' = P * bonferroni_n
+        # This is the primary adjusted p-value *only* when mperm data is absent.
+        # When mperm data IS present, the .mperm file's EMP2 column
+        # (renamed to PERM_P_2 below) provides the max(T) familywise-corrected
+        # empirical p-value from PLINK's permutation procedure, and PERM_P_2
+        # takes precedence for significance filtering.  P' is still written to
+        # the output TSV as an informational / comparison column.
         qassoc_df = qassoc_df.with_columns(
             pl.col("P").mul(qassoc_result.bonferroni_n).alias("P'")
         )

@@ -332,29 +332,38 @@ def assoc_mperm_visualisation(
     """
     Visualise `plink --assoc mperm=<int>` result.
 
-    Two Manhattan plot and one QQ plot will be generated.
+    Generates **two Manhattan plots** plus one QQ plot.
 
-    Manhattan plot:
-
-        One shows P values of permutation tests; SNPs with P value greater than
-        alpha will be marked.
-
-        The other shows P values of the assoc results. Threshold is alpha / n .
+    =================== ========== ======================================================
+    Plot                P-value    Significance threshold / correction
+    =================== ========== ======================================================
+    ``_Manhattan_mperm`` EMP2       ``EMP2 < alpha`` — **primary** in mperm mode.
+                                   EMP2 is the max(T) familywise-corrected empirical
+                                   p-value produced by PLINK's permutation procedure;
+                                   it already accounts for multiple testing, so
+                                   ``alpha`` is used directly (no division by ``n``).
+    ``_Manhattan_assoc`` P (raw)    ``P < alpha / n`` — **reference / comparison**.
+                                   This is a standard Bonferroni threshold applied to
+                                   the raw association p-values, shown alongside the
+                                   permutation result so the two correction methods
+                                   can be compared visually.
+    =================== ========== ======================================================
 
     Parameters:
         file_path (str):
             Path to the `plink --assoc mperm=<int>` result (**without .qassoc extension**).
-            The association result is expected to be in `.qassoc` format.
         output_path (str):
             Path to the output file (without file extension).
         gender (Gender):
             Gender of the sample.
         ethnic_name (str):
-            ethnicity
+            Ethnicity label.
         phenotype_name (str):
             Name of the phenotype.
         n (int):
-            Number of samples, used for Bonferrini's correction.
+            Number of variants used for Bonferroni correction in the reference plot
+            (independent SNP count when LD-pruning is enabled, otherwise total SNP
+            count).  **Not** the sample size.
         alpha (float):
             Significance threshold.
     """
@@ -377,7 +386,11 @@ def assoc_mperm_visualisation(
     mperm_positive_df = concat_df.filter(pl.col("EMP2") < alpha)
     assoc_positive_df = concat_df.filter(pl.col("P") < alpha / n)
 
-    # Manhattan Plot: permutation test
+    # --- PRIMARY plot: permutation test result ---------------------------------
+    # EMP2 is the max(T) familywise-error-corrected empirical p-value from PLINK's
+    # permutation procedure.  It already accounts for multiple testing, so the
+    # significance threshold is simply `alpha` (no divide-by-n).
+    # Refer to PLINK 1.9 docs (Monte Carlo permutation -> Max(T) permutation).
     logger.debug("Plotting Manhattan plot: permutation test")
     sns.set_theme("paper", style="white")
     plt.figure(figsize=(10, 5), dpi=300)
@@ -415,7 +428,13 @@ def assoc_mperm_visualisation(
     plt.savefig(f"{output_path}_Manhattan_mperm.png", dpi=600)
     plt.close()
 
-    # Manhattan Plot: original assoc
+    # --- REFERENCE plot: raw assoc result with Bonferroni threshold ----------
+    # The raw p-values (P) are shown with a Bonferroni threshold of alpha / n.
+    # This is NOT the primary significance call in mperm mode; it is provided
+    # alongside the permutation plot so the two multiple-testing corrections
+    # (Bonferroni vs. max(T) permutation) can be compared on the same data.
+    # `n` is the number of variants used for the Bonferroni correction
+    # (independent-SNP count after LD pruning, or total SNP count otherwise).
     logger.debug("Plotting Mantattan plot: original association result")
     sns.set_theme("paper", style="white")
     plt.figure(figsize=(10, 5))
