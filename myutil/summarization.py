@@ -4,6 +4,7 @@ import sys
 import polars as pl
 
 from Classes import Gender
+from myutil.association_analysis import parse_regression_result
 
 
 @dataclass
@@ -487,3 +488,211 @@ def _parse_qt_means_file(qt_means_path: str) -> pl.DataFrame:
             for i, header in enumerate(headers)
         ]
     )
+
+
+# --------------------------------------------------------------------------- #
+# Regression (--linear / --logistic) summary
+# --------------------------------------------------------------------------- #
+
+from typing import Literal
+
+
+@dataclass
+class RegressionResult:
+    """Results from ``plink --linear`` / ``plink --logistic``.
+
+    Attributes:
+        result_path (str): Path to the ``.assoc.linear`` / ``.assoc.logistic`` file.
+        mperm_path (str | None): Path to the ``.assoc.<kind>.mperm`` file, or None.
+        gender (Gender): Gender.
+        ethnic_name (str): Ethnicity.
+        phenotype_name (str): Name of the phenotype.
+        bonferroni_n (int):
+            Number of tests for ``P' = P * bonferroni_n``.  Used as the primary
+            corrected p-value when mperm is absent; kept as an informational
+            column otherwise (``PERM_P_2`` takes precedence then).
+        kind (Literal["linear", "logistic"]): Which regression produced the report.
+            Determines whether ``EFFECT`` is a beta (linear) or an odds ratio
+            (logistic).
+    """
+
+    result_path: str
+    mperm_path: str | None
+    gender: Gender
+    ethnic_name: str
+    phenotype_name: str
+    bonferroni_n: int
+    kind: Literal["linear", "logistic"]
+
+
+def _parse_regression_mperm_file(mperm_path: str) -> pl.DataFrame:
+    """Parse a ``.assoc.linear.mperm`` / ``.assoc.logistic.mperm`` file.
+
+    The file has a header line; the standard ``--assoc`` mperm layout is
+    ``CHR SNP EMP1 EMP2`` while the regression mperm report may additionally
+    carry a ``STAT`` column, so the columns are read by name from the header.
+
+    Returns a DataFrame with ``SNP, EMP1, EMP2``.
+    """
+    logging.debug("Parsing regression .mperm file: %s", mperm_path)
+    if not os.path.exists(mperm_path):
+        raise FileNotFoundError(f"{mperm_path} not found.")
+
+    with open(mperm_path) as reader:
+        header = reader.readline().split()
+
+    mperm_df = pl.read_csv(
+        mperm_path,
+        has_header=False,
+        skip_rows=1,
+        new_columns=["whole_line"],
+    )
+    mperm_df = mperm_df.select(
+        pl.col("whole_line")
+        .str.strip_chars()
+        .str.replace_all(r"\s+", " ")
+        .str.split(" ")
+    )
+    mperm_df = mperm_df.select(
+        [pl.col("whole_line").list.get(i).alias(name) for i, name in enumerate(header)]
+    )
+
+    keep = [c for c in ("SNP", "EMP1", "EMP2") if c in mperm_df.columns]
+    mperm_df = mperm_df.select(keep).with_columns(
+        pl.col("EMP1").cast(pl.Float64, strict=False),
+        pl.col("EMP2").cast(pl.Float64, strict=False),
+    ).drop_nulls(subset=["EMP2"])
+    return mperm_df
+
+
+def generate_regression_summary(
+    regression_results: list[RegressionResult],
+    alpha: float,
+    output_prefix: str,
+) -> None:
+    """Generate a summary of ``--linear`` / ``--logistic`` association results.
+
+    Writes ``<output_prefix>-assoc.tsv`` (all variants) and
+    ``<output_prefix>-assoc-significant.tsv`` (variants passing the significance
+    threshold).  Significance uses ``PERM_P_2`` (max(T) familywise-corrected
+    empirical p-value from PLINK permutation) when the mperm file is present,
+    otherwise ``P'`` (Bonferroni-corrected raw p-value ``P * bonferroni_n``).
+
+    The 7th column of a regression report is the regression coefficient
+    (``--linear``) or the odds ratio (``--logistic``); it is normalised to a
+    single ``EFFECT`` column and the original model is recorded in ``kind`` so a
+    single run that mixes binary and quantitative phenotypes can be summarised
+    together.
+
+    Covariate-effect rows (retained because ``hide-covar`` is no longer used) are
+    included in the summary for reference, but the Bonferroni correction only
+    applies to the additive SNP tests: ``P' = P * bonferroni_n`` is computed for
+    ``TEST == "ADD"`` rows and left blank for covariate rows.  Likewise,
+    permutation p-values (``PERM_P_1``/``PERM_P_2``) are only attached to the
+    additive rows, so covariate rows never participate in significance calling.
+
+    Args:
+        regression_results (list[RegressionResult]): List of RegressionResult objects.
+        alpha (float): Significance threshold.
+        output_prefix (str): Prefix for the output files.
+    """
+    concat_list: list[pl.DataFrame] = []
+    has_mperm = any(r.mperm_path is not None for r in regression_results)
+
+    for res in regression_results:
+        df = parse_regression_result(res.result_path)
+        if df.height == 0:
+            logging.warning("No data in %s, skipping.", res.result_path)
+            continue
+
+        # Bonferroni-corrected raw p-value P' = P * bonferroni_n is only
+        # meaningful for the additive SNP test; covariate tests are not
+        # multiple-testing-corrected (their P' is left blank).
+        df = df.with_columns(
+            pl.when(pl.col("TEST") == "ADD")
+            .then(pl.col("P") * res.bonferroni_n)
+            .otherwise(None)
+            .alias("P'")
+        )
+
+        if res.mperm_path is not None:
+            mperm_df = _parse_regression_mperm_file(res.mperm_path).rename(
+                {"EMP1": "PERM_P_1", "EMP2": "PERM_P_2"}
+            )
+            # Attach the permutation p-values via a left join so the original
+            # per-variant row order (each SNP's ADD/covariate rows together) is
+            # preserved; the values are then blanked out on non-additive rows
+            # since permutation only describes the per-variant test.
+            df = df.join(mperm_df, on="SNP", how="left").with_columns(
+                pl.when(pl.col("TEST") == "ADD")
+                .then(pl.col("PERM_P_1"))
+                .otherwise(None)
+                .alias("PERM_P_1"),
+                pl.when(pl.col("TEST") == "ADD")
+                .then(pl.col("PERM_P_2"))
+                .otherwise(None)
+                .alias("PERM_P_2"),
+            )
+        else:
+            df = df.with_columns(
+                pl.lit(None, dtype=pl.Float64).alias("PERM_P_1"),
+                pl.lit(None, dtype=pl.Float64).alias("PERM_P_2"),
+            )
+
+        df = df.with_columns(
+            pl.lit(res.gender.value).alias("gender"),
+            pl.lit(res.ethnic_name).alias("ethnic"),
+            pl.lit(res.phenotype_name).alias("phenotype"),
+            pl.lit(res.kind).alias("kind"),
+        )
+
+        concat_list.append(df)
+
+    if len(concat_list) == 0:
+        logging.warning("No regression results to summarise.")
+        return
+
+    # concat preserves the per-result order; record it as a global index so the
+    # significant-report join (which reorders) can be sorted back into the
+    # original per-variant grouping afterwards.
+    concat_df = pl.concat(
+        concat_list,
+        how="vertical",
+        rechunk=True,
+    ).with_row_index("_order")
+    logging.info(
+        "saving regression summary to %s-assoc.tsv", output_prefix
+    )
+    concat_df.drop("_order").write_csv(
+        f"{output_prefix}-assoc.tsv", separator="\t", include_header=True
+    )
+
+    # Significance is decided on the additive rows only (covariate rows have a
+    # null P'/PERM_P_2 and so never pass the filter on their own).  However, the
+    # covariate-effect rows (SEX, AGE, ...) for those significant SNPs should be
+    # retained in the significant report: after filtering the significant
+    # additive rows we extract their (SNP, phenotype, gender, ethnic) keys and
+    # join back to the full table, pulling in every TEST row belonging to the
+    # same (variant, group, phenotype) regression.
+    sig_col = "PERM_P_2" if has_mperm else "P'"
+    sig_keys = (
+        concat_df.filter((pl.col("TEST") == "ADD") & (pl.col(sig_col) < alpha))
+        .select("SNP", "phenotype", "gender", "ethnic")
+        .unique()
+    )
+    if sig_keys.height > 0:
+        sig_df = concat_df.join(
+            sig_keys, on=["SNP", "phenotype", "gender", "ethnic"], how="inner"
+        ).sort("_order")
+        logging.info(
+            "saving significant regression summary to %s-assoc-significant.tsv",
+            output_prefix,
+        )
+        sig_df.drop("_order").write_csv(
+            f"{output_prefix}-assoc-significant.tsv", separator="\t", include_header=True
+        )
+    else:
+        logging.info(
+            "No significant regression results found, skipping %s-assoc-significant.tsv",
+            output_prefix,
+        )

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from enum import Enum
 import os, logging, sys
 import subprocess
-from typing import Optional
+from typing import Literal, Optional
 
 
 class FileManagement(object):
@@ -53,6 +53,9 @@ class FileManagement(object):
         self.alpha: int = args.alpha
         self.calc_perm: int | None = args.perm
         self.ld_correct_bonferroni: bool = args.ld_correct
+        self.covar_file_path: Optional[str] = (
+            os.path.realpath(args.covar) if args.covar is not None else None
+        )
         pass
 
     def source_standardisation(self) -> str:
@@ -227,14 +230,28 @@ class PhenotypeFile:
 
 @dataclass(frozen=True)
 class AssociationResult:
-    """Outcome of a single ``plink --assoc`` run for one (group, phenotype) pair.
+    """Outcome of a single plink association run for one (group, phenotype) pair.
 
     Attributes:
         group: The genotype group the analysis was run on.
         phenotype: The phenotype file used.
-        output_prefix: PLINK ``--out`` prefix; ``.qassoc``/``.qassoc.means``/
-            ``.qassoc.mperm`` files are derived from it.
+        output_prefix: PLINK ``--out`` prefix; the result file is derived from it.
+        kind: Which regression was used. ``"linear"`` -> ``plink --linear`` produces a
+            ``.assoc.linear`` file; ``"logistic"`` -> ``plink --logistic`` produces a
+            ``.assoc.logistic`` file. Defaults to ``"linear"`` for backwards
+            compatibility with the old ``--assoc`` quantitative path.
     """
     group: GenotypeGroup
     phenotype: PhenotypeFile
     output_prefix: str
+    kind: Literal["linear", "logistic"] = "linear"
+
+    @property
+    def result_file(self) -> str:
+        """Path to the main PLINK regression report (``.assoc.linear`` / ``.assoc.logistic``)."""
+        return f"{self.output_prefix}.assoc.{self.kind}"
+
+    @property
+    def mperm_file(self) -> str:
+        """Path to the permutation report (``.assoc.<kind>.mperm``)."""
+        return f"{self.result_file}.mperm"

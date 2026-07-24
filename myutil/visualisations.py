@@ -215,6 +215,55 @@ def minor_allele_frequency(
     return
 
 
+def _read_whitespace_columns(path: str) -> pl.DataFrame:
+    """Read a whitespace-separated PLINK report (with a header) into polars.
+
+    PLINK reports use variable runs of spaces as delimiters, which polars'
+    single-character ``separator`` cannot handle.  We read each line whole and
+    split on ``\s+`` instead.
+    """
+    df = pl.read_csv(path, has_header=False, skip_rows=1, new_columns=["whole_line"])
+    return df.select(
+        pl.col("whole_line").str.strip_chars().str.replace_all(r"\s+", " ").str.split(" ")
+    )
+
+
+def _read_assoc_report_polars(path: str) -> pl.DataFrame:
+    """Read an association report (``.qassoc`` / ``.assoc.linear`` /
+    ``.assoc.logistic``) and return ``SNP, P`` (one row per variant).
+
+    For ``--linear`` / ``--logistic`` reports only the additive (``TEST == ADD``)
+    rows are kept; legacy ``--assoc`` reports have no ``TEST`` column.
+    """
+    with open(path) as reader:
+        header = reader.readline().split()
+
+    df = _read_whitespace_columns(path)
+    df = df.select(
+        [pl.col("whole_line").list.get(i).alias(name) for i, name in enumerate(header)]
+    )
+    if "TEST" in df.columns:
+        df = df.filter(pl.col("TEST") == "ADD")
+    df = df.with_columns(pl.col("P").cast(pl.Float64, strict=False)).drop_nulls(
+        subset=["P"]
+    )
+    return df.select("SNP", "P")
+
+
+def _read_mperm_polars(path: str) -> pl.DataFrame:
+    """Read a ``.mperm`` file and return ``SNP, EMP2`` (as floats)."""
+    with open(path) as reader:
+        header = reader.readline().split()
+    df = _read_whitespace_columns(path)
+    df = df.select(
+        [pl.col("whole_line").list.get(i).alias(name) for i, name in enumerate(header)]
+    )
+    df = df.with_columns(pl.col("EMP2").cast(pl.Float64, strict=False)).drop_nulls(
+        subset=["EMP2"]
+    )
+    return df.select("SNP", "EMP2")
+
+
 # 修改了关联性分析可视化的代码，能简单的在服务器上运行
 def assoc_visualisation(
     file_path: str,
@@ -247,8 +296,16 @@ def assoc_visualisation(
 
         logger.debug("读取文件")
         # calculate threshold
-        a_m = pd.read_csv(file_path, engine="c",
-                          sep=r"\s+", usecols=lambda col: col in ["SNP", "P"])
+        a_m = pd.read_csv(
+            file_path, engine="c",
+            sep=r"\s+", usecols=lambda col: col in ["SNP", "P", "TEST"]
+        )
+        # --linear / --logistic reports carry one row per (SNP, TEST); keep only
+        # the additive test so each variant appears once.  Legacy .qassoc / .assoc
+        # files have no TEST column and are passed through unchanged.
+        if "TEST" in a_m.columns:
+            a_m = a_m.loc[a_m["TEST"] == "ADD", :]
+        a_m = a_m[["SNP", "P"]].reset_index(drop=True)
         a_m["ID"] = list(range(a_m.shape[0]))
         threshold = alpha / a_m.shape[0] if n is None else alpha / n
 
@@ -319,7 +376,8 @@ def assoc_visualisation(
 
 
 def assoc_mperm_visualisation(
-    file_path: str,
+    result_path: str,
+    mperm_path: str,
     output_path: str,
     /,
     *,
@@ -330,7 +388,7 @@ def assoc_mperm_visualisation(
     alpha: float = 0.05,
 ):
     """
-    Visualise `plink --assoc mperm=<int>` result.
+    Visualise a PLINK permutation-test association result.
 
     Generates **two Manhattan plots** plus one QQ plot.
 
@@ -350,8 +408,13 @@ def assoc_mperm_visualisation(
     =================== ========== ======================================================
 
     Parameters:
-        file_path (str):
-            Path to the `plink --assoc mperm=<int>` result (**without .qassoc extension**).
+        result_path (str):
+            Path to the PLINK association report **with extension**
+            (``.qassoc`` for ``--assoc``, ``.assoc.linear`` / ``.assoc.logistic``
+            for ``--linear`` / ``--logistic``).  For regression reports only the
+            additive (``TEST == "ADD"``) rows are used.
+        mperm_path (str):
+            Path to the ``.mperm`` permutation report **with extension**.
         output_path (str):
             Path to the output file (without file extension).
         gender (Gender):
@@ -368,20 +431,15 @@ def assoc_mperm_visualisation(
             Significance threshold.
     """
     mpl.use("Agg")  # Use non-interactive backend for matplotlib
-    logger.info("Start visualising `--assoc mperm=<int>` result")
-
-    file_path = f"{file_path}.qassoc"
-    mperm_path = f"{file_path}.mperm"
+    logger.info("Start visualising permutation-test association result")
 
     if not os.path.exists(mperm_path):
-        raise FileNotFoundError(f"{file_path}.mperm not found.")
+        raise FileNotFoundError(f"{mperm_path} not found.")
 
-    res_df: pl.DataFrame = pl.from_pandas(
-        pd.read_csv(file_path, sep=r"\s+", usecols=["SNP", "P"])
-    )
-    perm_df: pl.DataFrame = pl.from_pandas(
-        pd.read_csv(mperm_path, sep=r"\s+", usecols=["SNP", "EMP2"])
-    )
+    # Read the association report directly into polars (avoiding the
+    # pandas -> polars bridge, which needs pyarrow for string columns).
+    res_df = _read_assoc_report_polars(result_path)
+    perm_df = _read_mperm_polars(mperm_path)
     concat_df = res_df.join(perm_df, on="SNP", how="inner").with_row_index()
     mperm_positive_df = concat_df.filter(pl.col("EMP2") < alpha)
     assoc_positive_df = concat_df.filter(pl.col("P") < alpha / n)

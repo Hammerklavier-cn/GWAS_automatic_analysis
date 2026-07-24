@@ -98,6 +98,12 @@ Note that this procedure is computationally intensive (yet the implementation is
         "--alpha", type=float, default=0.05,
         help="Bonferroni / permutation corrected alpha value, used for filtering positive SNPs."
     )
+    assoc_group.add_argument(
+        "--covar", type=str, default=None,
+        help="Covariate file (PLINK --covar format: FID, IID, covariate columns with a header) "
+             "for the --linear/--logistic regression. Sex is always included as a covariate "
+             "automatically; supply this file to add extra covariates (e.g. age, BMI, PCs)."
+    )
 
     return parser
 

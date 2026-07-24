@@ -20,7 +20,7 @@ import polars as pl
 ### Self defined logger
 from myutil import small_tools
 from myutil import complements
-from myutil.summarization import QassocResult, generate_quantitative_summary
+from myutil.summarization import RegressionResult, generate_regression_summary
 logger = small_tools.create_logger("MainLogger", level=logging.WARN)
 
 from args_setup import myargs
@@ -322,7 +322,7 @@ if __name__ == "__main__":
     for pheno_index, phenotype in enumerate(phenotype_files):
         for file_index, group in enumerate(groups):
             progress_bar.print_progress(
-                f"Calc assoc with perm between {
+                f"Calc assoc {f'with perm ' if fm.calc_perm else ''}between {
                     os.path.basename(phenotype.path)
                 } and {os.path.basename(group.file_prefix)}",
                 len(groups) * len(phenotype_files),
@@ -332,11 +332,12 @@ if __name__ == "__main__":
                 "assoc_results",
                 f"{os.path.basename(group.file_prefix)}_{phenotype.name}",
             )
-            res = association_analysis.quantitative_association(
+            res = association_analysis.regression_association(
                 fm.plink,
                 group,
                 phenotype,
                 output_name,
+                covariates=fm.covar_file_path,
                 mperm=fm.calc_perm
             )
             if res:
@@ -358,7 +359,8 @@ if __name__ == "__main__":
             if fm.calc_perm:
                 pool.submit(
                     vislz.assoc_mperm_visualisation,
-                    result.output_prefix,
+                    result.result_file,
+                    result.mperm_file,
                     os.path.join("assoc_pictures", os.path.basename(result.output_prefix)),
                     gender=result.group.gender,
                     ethnic_name=result.group.ethnic,
@@ -369,7 +371,7 @@ if __name__ == "__main__":
             else:
                 pool.submit(
                     vislz.assoc_visualisation,
-                    f"{result.output_prefix}.qassoc",
+                    result.result_file,
                     os.path.join(
                         "assoc_pictures", f"{os.path.basename(result.output_prefix)}_assoc"
                     ),
@@ -385,18 +387,18 @@ if __name__ == "__main__":
     print("Generating summary...")
     os.makedirs("summary", exist_ok=True)
 
-    generate_quantitative_summary(
+    generate_regression_summary(
         [
-            QassocResult(
-                f"{result.output_prefix}.qassoc",
-                f"{result.output_prefix}.qassoc.means",
-                f"{result.output_prefix}.qassoc.mperm" if fm.calc_perm is not None else None,
-                result.group.gender,
-                result.group.ethnic,
-                result.phenotype.name,
+            RegressionResult(
+                result_path=result.result_file,
+                mperm_path=result.mperm_file if fm.calc_perm is not None else None,
+                gender=result.group.gender,
+                ethnic_name=result.group.ethnic,
+                phenotype_name=result.phenotype.name,
                 bonferroni_n=(indep_snp_sums[result.group.key]
                               if fm.ld_correct_bonferroni
                               else snp_sums[result.group.key]),
+                kind=result.kind,
             ) for result in results
         ],
         alpha=fm.alpha,
