@@ -377,10 +377,10 @@ def assoc_mperm_visualisation(
         raise FileNotFoundError(f"{file_path}.mperm not found.")
 
     res_df: pl.DataFrame = pl.from_pandas(
-        pd.read_csv(file_path, sep=r"\s+", usecols=["SNP", "P"])  # type: ignore
+        pd.read_csv(file_path, sep=r"\s+", usecols=["SNP", "P"])
     )
     perm_df: pl.DataFrame = pl.from_pandas(
-        pd.read_csv(mperm_path, sep=r"\s+", usecols=["SNP", "EMP2"])  # type: ignore
+        pd.read_csv(mperm_path, sep=r"\s+", usecols=["SNP", "EMP2"])
     )
     concat_df = res_df.join(perm_df, on="SNP", how="inner").with_row_index()
     mperm_positive_df = concat_df.filter(pl.col("EMP2") < alpha)
