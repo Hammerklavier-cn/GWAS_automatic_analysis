@@ -11,6 +11,7 @@ parser.add_argument(
 )
 parser.add_argument(
     "--keep", "-k",
+    required=True,
     help="Path to the file which contains columns headers that you want to keep. "
     "Each line of this file contains only one of the headers' name, with optional information added behind, separated by `\\t`(.tsv) or `,`(default)."
     "It is ok that the line only contains the id part of the data."
@@ -42,14 +43,17 @@ if __name__ == "__main__":
     ).columns
 
     print("Loading headers from target file...")
+    sep = "\t" if args.keep.endswith(".tsv") else ","
     with open(args.keep) as reader:
-        target_headers = list(map(lambda x: x.split("\\t" if args.keep.endswith(".tsv") else ",")[0].strip(), reader.readlines()))
+        target_headers = [
+            line.split(sep)[0].strip() for line in reader if line.strip()
+        ]
 
     print("Filtering headers")
     kept_headers: list[str] = []
     for original_header in original_headers:
         for target_header in target_headers:
-            pattern = re.compile(rf"^f\.({target_header}\.\d+\.\d+|eid)$")
+            pattern = re.compile(rf"^f\.({re.escape(target_header)}\.\d+\.\d+|eid)$")
             if re.match(pattern, original_header):
                 kept_headers.append(original_header)
                 break
@@ -91,7 +95,7 @@ if __name__ == "__main__":
     # )
 
     # print("Write first batch with header")
-    # df = df_reader.next_batches(1)[0] # type: ignore
+    # df = df_reader.next_batches(1)[0]
 
     # df.write_csv(
     #     args.output,
@@ -101,7 +105,7 @@ if __name__ == "__main__":
 
     # print("Write rest of the batches without header")
     # while batches := df_reader.next_batches(5):
-    #     for df in batches: # type: ignore
+    #     for df in batches:
     #         df.write_csv(
     #             args.output,
     #             separator="\t" if args.output.endswith(".tsv") else ",",
