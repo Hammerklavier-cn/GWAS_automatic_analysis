@@ -106,8 +106,8 @@ venv.bak/
 # mypy
 .mypy_cache/
 
-# rust
-Cargo.lock
+# # rust
+# Cargo.lock
 
 # plink files
 
