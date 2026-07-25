@@ -52,7 +52,7 @@ def setup():
     )
     ethnic_group.add_argument(
         "--ethnic", type=str, default=None,
-        help="csv/tsv/xls(x) file which contains ethnic info. Default is None."
+        help="csv/tsv/xls(x)/ods file which contains ethnic info (exactly three columns: FID, IID, ethnic coding). Default is None."
     )
     ### designate reference file path of serial number of ethnic.
     ethnic_group.add_argument(
@@ -66,15 +66,15 @@ def setup():
 
     gender_group = parser.add_argument_group(
         title="Gender relating options",
-        description="Specify files containing gender information. Note that `--gender` and `--gender-reference` must be provided together."
+        description="Specify files containing gender information."
     )
     gender_group.add_argument(
         "--gender", type=str, default=None,
-        help="csv/tsv/xls(x) file which contains gender info. Default is empty string."
+        help="csv/tsv/xls(x)/ods file which contains gender info, with FID and IID as its first two columns. Default is None."
     )
     gender_group.add_argument(
         "--gender-reference", type=str, default=None,
-        help="csv/tsv/xls(x) file which contains gender-serial reference. Default is None, meaning that the group will not be divided by gender."
+        help="Deprecated and ignored: gender codings are no longer translated. Kept only for backward compatibility."
     )
     gender_group.add_argument(
         "--divide-pop-by-gender", action="store_true",
@@ -152,15 +152,18 @@ def check(parser: ArgumentParser):
     logging.info("plink executable path: %s", plink_path)
 
     ### check gender options
+    ## Gender codings are no longer translated, so `--gender-reference` is optional and ignored.
     match (args.gender, args.gender_reference):
         case (None, str() as path):
             logging.error("`--gender-reference` offered as %s; `--gender` required.", path)
-            parser.error("Both `--gender` and `--gender-reference` are required!")
-        case (str() as path, None):
-            logging.error("`--gender` offered as %s; `--gender-reference` required.", path)
-            parser.error("Both `--gender` and `--gender-reference` are required!")
+            parser.error("`--gender-reference` requires `--gender`!")
         case (str() as path, str() as ref_path):
-            logging.info("Gender reference path: %s", ref_path)
+            logging.warning(
+                "`--gender-reference` (%s) is deprecated and ignored; gender codings are no longer translated.",
+                ref_path,
+            )
+            logging.info("Gender path: %s", path)
+        case (str() as path, None):
             logging.info("Gender path: %s", path)
 
     ### check phenotype
