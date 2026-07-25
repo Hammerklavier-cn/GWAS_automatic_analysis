@@ -70,16 +70,18 @@ if __name__ == "__main__":
     groups: list[GenotypeGroup] = []
 
     # complete gender information in .fam and divide population into male and female groups.
-    match (fm.gender_info_file_path, fm.gender_reference_path, fm.divide_pop_by_gender):
-        case (str(), str(), True):
+    match (fm.gender_info_file_path, fm.divide_pop_by_gender):
+        case (str(), True):
             print("Dividing population by gender...")
             logger.info(
-                "Completing gender information and divide population by gender..."
+                "Completing gender information and dividing population by gender..."
             )
             groups = group_division.divide_pop_by_gender(
-                fm.plink, source_file, fm.gender_reference_path, fm.gender_info_file_path
+                fm.plink,
+                input_name=source_file,
+                gender_info_path=fm.gender_info_file_path,
             )
-        case (str(), str(), False):
+        case (str(), False):
             # Complete gender information but do not divide pop by gender
             logger.info("Completing gender information...")
             print("Completing gender information...")
@@ -106,16 +108,18 @@ if __name__ == "__main__":
                 result = group_division.divide_pop_by_ethnic(
                     fm.plink,
                     group,
-                    fm.ethnic_info_file_path,
-                    fm.ethnic_reference_path,
-                    fm.loose_ethnic_filter,
+                    ethnic_info_path=fm.ethnic_info_file_path,
+                    reference_path=fm.ethnic_reference_path,
+                    loose_filter=fm.loose_ethnic_filter,
                 )
                 new_groups.extend(result)
             groups = new_groups
             print("")
             logger.info("Division finished.")
+        case (None, str()) | (str(), None):
+            logger.warning("Ethnic information provided but not both paths are set, skipping ethnic complement.")
         case _:
-            print("No ethnic information provided, skipping ethnic complement.")
+            logger.warning("No ethnic information provided, skipping ethnic complement.")
             # groups already carry ethnic = ALL_ETHNIC_GROUPS from the gender stage
 
     # QC

@@ -1,6 +1,5 @@
 import re
 import subprocess
-import pandas as pd
 import polars as pl
 import matplotlib.pyplot as plt
 from threading import Thread
@@ -16,21 +15,33 @@ logger = create_logger("GroupDivisionLogger", level=logging.WARN)
 def divide_pop_by_ethnic(
         plink_path: str,
         group: GenotypeGroup,
+        *,
         ethnic_info_path: str,
-        reference_path: str = "./myutil/ethnic_serial_reference.tsv",
+        reference_path: str,
         loose_filter: bool = True
     ) -> list[GenotypeGroup]:
     """
     Divide population by ethnicity.
 
+    The ethnic info file must have exactly three columns -- FID, IID and
+    an ethnicity coding, in that order -- whose header names are ignored.
+    The coding is translated into an ethnic group name through the
+    reference file, which must contain `node_id`, `parent_id` and
+    `meaning` columns. No join with the PLINK ``.fam`` file is performed.
+
     Parameters
+    ----------
     group: GenotypeGroup
         Input genotype group; ``group.file_prefix`` is subdivided and ``group.gender`` is
         propagated to every output group.
     ethnic_info_path: str
-        The path of ethnic information file.
+        Path of the ethnic information file (.csv/.tsv/.xlsx/.xls/.ods),
+        with FID, IID and ethnicity coding as its three columns.
     reference_path: str
-        The path of ethnic reference file.
+        Path of the ethnic reference file (TSV), which offers reference of
+        ethnic codings to their meanings.
+    loose_filter: bool
+        If True, each coding is mapped to its parent ethnic group before filtering.
 
     Returns
     -------
@@ -40,51 +51,36 @@ def divide_pop_by_ethnic(
     """
     input_name = group.file_prefix
     original_gender = group.gender
+
     # read files
-    try:
-        eth_ref = pl.read_csv(reference_path, separator="\t", infer_schema=False)
-        #eth_ref = pd.read_csv(reference_path, sep="\t", dtype=pd.StringDtype())
-        if ethnic_info_path.endswith(".tsv"):
+    logger.info("Reading ethnic info file...")
+    match os.path.splitext(ethnic_info_path)[-1]:
+        case ".csv":
+            eth_info = pl.read_csv(ethnic_info_path, separator=",", infer_schema=False)
+        case ".tsv":
             eth_info = pl.read_csv(ethnic_info_path, separator="\t", infer_schema=False)
-            #eth_info = pd.read_csv(ethnic_info_path, sep=r"\s+")
-        elif ethnic_info_path.endswith(".csv"):
-            eth_info = pl.read_csv(ethnic_info_path, separator=";", infer_schema=False)
-            #eth_info = pd.read_csv(ethnic_info_path, sep=",")
-        elif ethnic_info_path.endswith(".xlsx") or ethnic_info_path.endswith(".xls"):
+        case ".xlsx" | ".xls":
             eth_info = pl.read_excel(ethnic_info_path, infer_schema_length=0)
-            #eth_info = pd.read_excel(ethnic_info_path, dtype=pd.StringDtype())
-        else:
-            logger.error("Unsupported file format: %s", os.path.splitext(ethnic_info_path)[-1])
-            sys.exit(1)
-    except Exception as e:
-        logger.error("An error occurred while reading %s: %s", ethnic_info_path, e)
-        sys.exit(3)
+        case ".ods":
+            eth_info = pl.read_ods(ethnic_info_path, infer_schema_length=0)
+        case _:
+            logger.error("Unsupported file format: %s", ethnic_info_path)
+            sys.exit(3)
 
-    # Merge individuals' ethnic information with ethnics reference.
-    ## Firstly, recognise 'ethnic_coding' column in ethnic information file
-    ##  and standardise column name.
-    pattern = r".*ethnic.*|.*coding.*|.*code.*"
-    for col_name in eth_info.columns:
-        if re.match(pattern, col_name, re.IGNORECASE):
-            #eth_info_coding_col_name = col_name
-            eth_info = eth_info.rename({col_name: "eth_info_eth_coding"})
-            break
-    else:
-        logger.error(f"No {pattern} column found in %s", ethnic_info_path)
-        sys.exit(4)
-    ###eth_info.rename(columns={eth_col_name: "ethnic_coding"}, inplace=True)
-    ## rename ID to IID
-    pattern = r".*id.*"
-    for col_name in eth_info.columns:
-        if re.match(pattern, col_name, re.IGNORECASE):
-            #eth_info_iid_col_name = col_name
-            eth_info = eth_info.rename({col_name: "IID"})
-            break
-    else:
-        logger.error(f"No {pattern} column found in %s", ethnic_info_path)
-        sys.exit(4)
+    # The ethnic info file is assumed to have exactly three columns:
+    # FID, IID and the ethnicity coding; header names are ignored.
+    if len(eth_info.columns) != 3:
+        logger.error(
+            "Ethnic info file must have exactly three columns (FID, IID, ethnicity), got: %s",
+            ", ".join(eth_info.columns),
+        )
+        sys.exit(1)
+    eth_info.columns = ["FID", "IID", "ethnic_coding"]
 
-    # Also standardise column names of eth_ref
+    logger.info("Reading ethnic reference file...")
+    eth_ref = pl.read_csv(reference_path, separator="\t", infer_schema=False)
+
+    # Standardise column names of eth_ref
     ## Find "meaning" column in eth_ref
     pattern = r".*meaning.*|.*mean.*"
     for col_name in eth_ref.columns:
@@ -116,13 +112,12 @@ def divide_pop_by_ethnic(
             eth_ref2 = eth_ref.select(
                 "node_id", "meaning"
             ).rename({"node_id": "target_coding"})
-            pass
 
-    ## Join two dataframes by 'ethnic_coding' colomn.
-    logger.info("Joining %s.fam with ethnic information...", input_name)
+    ## Join ethnic info and reference by the ethnic coding.
+    logger.info("Translating ethnic codings into ethnic group names...")
     merged_eth = eth_info.join(
         eth_ref2, how="inner",
-        left_on="eth_info_eth_coding",
+        left_on="ethnic_coding",
         right_on="target_coding"
     )
 
@@ -131,39 +126,16 @@ def divide_pop_by_ethnic(
     ### Divide population into small ethnic groups and save list of individuals in each group.
     ethnic_names = set(eth_ref2.select("meaning").to_series().to_list())
 
-    try:
-        fam = pl.read_csv(
-            f"{input_name}.fam",
-            separator=" ",
-            has_header=False,
-            columns=[0, 1],
-            new_columns=["FID", "IID"],
-            infer_schema=False,
-        )
-    except Exception:
-        fam = pl.read_csv(
-                f"{input_name}.fam",
-                separator="\t",
-                has_header=False,
-                columns=[0, 1],
-                new_columns=["FID", "IID"],
-                infer_schema=False,
-        )
-
-
-    merged_fam = fam.join(
-        merged_eth,
-        how="inner",
-        left_on="IID",
-        right_on="IID",
-    )
-
     for ethnic_name in ethnic_names:
+        ethnic_subset = merged_eth.filter(
+            pl.col.meaning == ethnic_name
+        ).select("FID", "IID")
+        if ethnic_subset.is_empty():
+            logger.warning("No individuals assigned to ethnic group %s; skipped.", ethnic_name)
+            continue
         logger.info(f"Dividing population by ethnicity: {ethnic_name}...")
         ## Then write result to a csv file, which should only contain certain columns (FID, IID)
-        merged_fam.filter(
-            pl.col.meaning == ethnic_name
-        ).select("FID", "IID").write_csv(
+        ethnic_subset.write_csv(
             f"{input_name}_{ethnic_name}.tsv",
             separator="\t",
             include_header=True,
@@ -176,16 +148,12 @@ def divide_pop_by_ethnic(
             "--make-bed",
             "--out", f"{input_name}_{ethnic_name}"
         ]
-        '''return_code = os.system(" ".join(plink_cmd))
-        if return_code != 0:
-            sys.exit(return_code)'''
         subprocess.run(
             plink_cmd,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.STDOUT,
             check=True,
         )
-
 
         group_list.append(GenotypeGroup(original_gender, ethnic_name, f"{input_name}_{ethnic_name}"))
         logger.info("Successfully divided population by ethnicity: %s", ethnic_name)
@@ -195,100 +163,58 @@ def divide_pop_by_ethnic(
 
 def divide_pop_by_gender(
     plink_path: str,
+    *,
     input_name: str,
-    gender_reference_path: str,
-    gender_info_path: str
+    gender_info_path: str,
 ) -> list[GenotypeGroup]:
     """
     Divide population by gender.
 
-    # Parameters:
+    The gender info file is converted to TSV and passed to plink
+    `--update-sex` as-is; no column matching or coding translation is
+    performed. The file must carry FID and IID as its first two columns
+    and plink-compatible sex codes (1 = male, 2 = female, 0 = unknown)
+    in the third column. The population is then split into male and
+    female groups with `--filter-males` and `--filter-females`.
 
-    **plink_path** (str): _Path of plink executable._
+    Parameters
+    ----------
+    plink_path: str
+        Path of plink executable.
+    input_name: str
+        The name of input plink files (without extension).
+    gender_info_path: str
+        Path of the gender info file (.csv/.tsv/.xlsx/.xls/.ods), with
+        FID and IID as its first two columns.
 
-    **input_name** (str):_The name of input plink files (without extension)._
-
-    **gender_reference_path** (str): _Path of gender-seerial reference file, containing meaning of coding in the gender info file._
-
-    **gender_info_path** (str): _Path of gender info file, containing gender information of each individual.
-
-    # Returns:
-
-    list[GenotypeGroup]: _One group per gender, with ``ethnic`` set to ALL_ETHNIC_GROUPS and ``file_prefix`` pointing at the gender-filtered PLINK fileset._
+    Returns
+    -------
+    list[GenotypeGroup]
+        One group per gender, with ``ethnic`` set to ALL_ETHNIC_GROUPS and
+        ``file_prefix`` pointing at the gender-filtered PLINK fileset.
     """
 
-     # generate a .csv file, containing [FID, IID, Sex] columns.
+    # generate a .tsv file, containing [FID, IID, Sex] columns.
     # read files
-    try:
-        logger.info("Reading gender reference file...")
-        gender_ref_df = pd.read_csv(gender_reference_path, sep="\t", dtype=pd.StringDtype())
+    logger.info("Reading gender info file...")
+    match os.path.splitext(gender_info_path)[-1]:
+        case ".csv":
+            gender_info_df = pl.read_csv(gender_info_path, separator=",", infer_schema=False)
+        case ".tsv":
+            gender_info_df = pl.read_csv(gender_info_path, separator="\t", infer_schema=False)
+        case ".xlsx" | ".xls":
+            gender_info_df = pl.read_excel(gender_info_path, infer_schema_length=0)
+        case ".ods":
+            gender_info_df = pl.read_ods(gender_info_path, infer_schema_length=0)
+        case _:
+            logger.error("Unsupported file format: %s", gender_info_path)
+            sys.exit(3)
 
-        logger.info("Reading gender info file...")
-        if gender_info_path.endswith(".tsv") or gender_info_path.endswith("csv"):
-            gender_info_df = pd.read_csv(gender_info_path, sep=r"\s+")
-        elif gender_info_path.endswith(".xlsx") or gender_info_path.endswith(".xls"):
-            gender_info_df = pd.read_excel(gender_info_path, usecols=[0,1], dtype=pd.StringDtype())
-        else:
-            logger.error("Unsupported file format: %s", os.path.splitext(gender_info_path)[-1])
-            sys.exit(1)
-    except Exception as e:
-        logger.error("An error occurred while reading %s: %s", gender_info_path, e)
-        sys.exit(3)
-
-    logger.info("rename columns...")
-    pattern = r".*sex.*|.*gender.*"
-    ## rename "coding" column in gender_info_df to "original_sex_coding"
-    for col_name in gender_info_df.columns:
-        if re.match(pattern, col_name, re.IGNORECASE):
-            gender_info_df.rename(
-                columns={col_name: "original_sex_coding"},
-                inplace=True
-            )
-    ## rename "coding" column in gender_ref_df to "sex_coding"
-    pattern = r"^.*sex.*$|^.*gender.*$|^coding$|^code$"
-    for col_name in gender_ref_df.columns:
-        if re.match(pattern, col_name, re.IGNORECASE):
-            gender_ref_df.rename(
-                columns={col_name: "sex_coding"},
-                inplace=True
-            )
-    ## rename "original_coding" to "original_sex_coding"
-    pattern = r".*original.*"
-    for col_name in gender_ref_df.columns:
-        if re.match(pattern, col_name, re.IGNORECASE):
-            gender_ref_df.rename(
-                columns={col_name: "original_sex_coding"},
-                inplace=True
-            )
-    ## rename "id" column in gender_info_df to "id_info"
-    pattern = r".*id.*"
-    for col_name in gender_info_df.columns:
-        if re.match(pattern, col_name, re.IGNORECASE):
-            gender_info_df.rename(
-                columns={col_name: "id_info"},
-                inplace=True
-            )
-
-    #$ print("gender_ref_df:\n", gender_ref_df)
-    ## merge gender_serial_reference and gender_info
-    merged_sex_info = pd.merge(
-        gender_info_df, gender_ref_df,
-        how="inner",
-        left_on="original_sex_coding",
-        right_on="original_sex_coding"
-    )
-
-    #$ print("merged_sex_info:\n", merged_sex_info)
-    ## merge merged_gender_info and .fam and replace the original one
-    fam_df = pd.read_csv(f"{input_name}.fam", sep=r"\s+", dtype=pd.StringDtype(), header=None)
-    fam_df.columns = pd.Index(["FID",'IID','PID','MID','Sex',"Phenotype"])
-    merged_fam = pd.merge(
-        fam_df, merged_sex_info, how='inner',
-        left_on='IID', right_on="id_info")
-    #$ print("merged_fam:\n", merged_fam)
-    #$ print(f"{merged_fam.columns.tolist()=}")
-    merged_fam.loc[:,["FID",'IID','sex_coding']].to_csv(
-        f"{input_name}_gender.csv", sep="\t", index=False, header=True
+    logger.info("Converting gender info file to TSV...")
+    gender_info_df.write_csv(
+        f"{input_name}_gender.tsv",
+        separator="\t",
+        include_header=True,
     )
 
     # divide plink file by gender
@@ -297,7 +223,7 @@ def divide_pop_by_gender(
     plink_cmd = [
         plink_path,
         "--bfile", input_name,
-        "--update-sex", f"{input_name}_gender.csv",
+        "--update-sex", f"{input_name}_gender.tsv",
         "--filter-males",
         "--make-bed",
         "--out", f"{input_name}_male"
@@ -314,7 +240,7 @@ def divide_pop_by_gender(
     plink_cmd = [
         plink_path,
         "--bfile", input_name,
-        "--update-sex", f"{input_name}_gender.csv",
+        "--update-sex", f"{input_name}_gender.tsv",
         "--filter-females",
         "--make-bed",
         "--out", f"{input_name}_female"
