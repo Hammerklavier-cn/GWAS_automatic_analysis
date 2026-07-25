@@ -85,9 +85,8 @@ if __name__ == "__main__":
             print("Completing gender information...")
             groups = complements.gender_complement(
                 fm.plink,
-                source_file,
-                fm.gender_info_file_path,
-                fm.gender_reference_path
+                input_name=source_file,
+                gender_info_path=fm.gender_info_file_path,
             )
         case _:
             print("Gender information is not provided. Skip gender complement.")
