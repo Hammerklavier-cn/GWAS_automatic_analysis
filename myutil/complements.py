@@ -182,24 +182,36 @@ def extract_phenotype_info(
     save_dir: str,
 ) -> list[PhenotypeFile]:
     """
-    Extract phenotype information from a file,
-    generate csvs, containing [FID, IID, phenotype_value].
-    Return a list of PhenotypeFile.
+    Extract phenotype columns from a tabular file and write each
+    as an individual TSV containing [FID, IID, phenotype_value].
 
-    Assert phenotype name with format `f.[number].[number].[number]`,
-    Only the smallest version of first number is used.
+    The input file must have at least three columns. The first two
+    columns are forcibly renamed to FID and IID regardless of their
+    original header names. Each remaining column (index 2 onwards)
+    is treated as a phenotype and saved separately.
 
     Args:
-        input_name (str):
-            name of plink file (without extension).
         pheno_info_path (str):
-            path to phenotype information file.
+            Path to the phenotype information file (CSV or TSV).
+            The separator is inferred from the file extension
+            (``\\t`` for ``.tsv``, ``,`` otherwise).
+        save_dir (str):
+            Directory where per-phenotype TSV files will be written.
+            Created automatically if it does not exist.
+
     Returns:
         list[PhenotypeFile]:
-            one ``PhenotypeFile`` per accepted phenotype column.
+            One ``PhenotypeFile`` per phenotype column, each holding
+            the phenotype name and the path to its generated TSV.
+
+    Raises:
+        SystemExit: If ``pheno_info_path`` does not exist.
+        AssertionError: If the file has fewer than three columns.
+
     Note:
-        Generate Files:
-            %(input_name)s_%(f.*.*).txt"""
+        Generated files:
+            ``{save_dir}/{phenotype}.tsv``
+    """
 
     generated_files: list[PhenotypeFile] = []
 
