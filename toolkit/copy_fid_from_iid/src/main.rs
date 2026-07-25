@@ -1,4 +1,4 @@
-use std::{fs::File, path::PathBuf};
+use std::{path::PathBuf, sync::Arc};
 
 use clap::Parser;
 use copy_fid_from_iid::standardize;
@@ -47,49 +47,86 @@ struct Args {
 }
 
 fn main() {
+    if let Err(e) = run() {
+        eprintln!("Error: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
 
-    if args.verbose {
-        unsafe { std::env::set_var("RUST_LOG", "debug") }
-        log::info!("Verbose mode enabled.");
-    } else {
-        unsafe { std::env::set_var("RUST_LOG", "info") }
-        log::info!("Verbose mode disabled.");
+    // Only apply a default log level when the user hasn't configured `RUST_LOG`
+    // themselves, so an existing `RUST_LOG` value is respected.
+    if std::env::var_os("RUST_LOG").is_none() {
+        let level = if args.verbose { "debug" } else { "info" };
+        // SAFETY: this runs at the very start of `main`, before any other threads exist.
+        unsafe { std::env::set_var("RUST_LOG", level) };
     }
 
+    // The logger must be initialized before any `log` call, otherwise early
+    // messages are silently dropped.
     env_logger::init();
 
-    println!("Hello world!");
+    if args.verbose {
+        log::info!("Verbose mode enabled.");
+    } else {
+        log::debug!("Verbose mode disabled.");
+    }
 
     log::info!("Input file: {}", args.input_file.display());
     log::info!("Export to: {}", args.output_path.display());
     log::info!("Separator: {}", args.separator);
 
-    let lf = LazyCsvReader::new(PlRefPath::from(args.input_file.to_str().unwrap()))
+    parser::validate_input_file(&args.input_file)?;
+
+    let mut lf = LazyCsvReader::new(PlRefPath::from(args.input_file.to_str().unwrap()))
         .with_separator(args.separator as u8)
         .with_has_header(args.has_header)
-        .finish()
-        .unwrap();
+        .finish()?;
 
-    let file_info = parser::scan_file(&args.input_file, args.separator, args.has_header).unwrap();
+    // The column count comes from the CSV schema, which is inferred from the
+    // first few rows only — the whole file is never read here.
+    let columns = lf.collect_schema()?.len();
 
-    log::info!("Got {} columns", file_info.columns);
+    log::info!("Got {} columns", columns);
 
-    assert!(args.iid_index <= file_info.columns);
+    if args.iid_index >= columns {
+        return Err(errors::Error::ColumnsIndexOutOfBounds {
+            index: args.iid_index,
+            max: columns.saturating_sub(1),
+        }
+        .into());
+    }
 
     log::info!("Generating result...");
 
-    let res_lf = standardize(lf, args.iid_index as i64).unwrap();
+    let res_lf = standardize(lf, args.iid_index as i64)?;
 
     log::info!("Writing result to {}", args.output_path.display());
 
-    let mut file = File::create(args.output_path).unwrap();
+    // Stream the result straight to disk so files larger than RAM can be
+    // processed; this mirrors Python's `LazyFrame.sink_csv`.
+    let csv_options = CsvWriterOptions {
+        include_header: args.has_header,
+        serialize_options: Arc::new(SerializeOptions {
+            separator: b'\t',
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
 
-    CsvWriter::new(&mut file)
-        .include_header(args.has_header)
-        .with_separator(b'\t')
-        .finish(&mut res_lf.collect().unwrap())
-        .unwrap();
+    let _ = res_lf
+        .sink(
+            SinkDestination::File {
+                target: SinkTarget::Path(PlRefPath::from(args.output_path.to_str().unwrap())),
+            },
+            FileWriteFormat::Csv(csv_options),
+            UnifiedSinkArgs::default(),
+        )?
+        .collect_with_engine(Engine::Streaming)?;
 
     log::info!("Done!");
+
+    Ok(())
 }

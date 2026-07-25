@@ -1,15 +1,16 @@
-use std::path::Path;
+use std::path::PathBuf;
 
 #[derive(Debug)]
 #[allow(dead_code)]
-pub enum Error<'a> {
-    FileNotFound(&'a Path),
-    FileIsDir(&'a Path),
+pub enum Error {
+    FileNotFound(PathBuf),
+    FileIsDir(PathBuf),
     FileIsEmpty,
     FileIsNotReadable,
     ColumnsIndexOutOfBounds { index: usize, max: usize },
 }
-impl std::fmt::Display for Error<'_> {
+
+impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::FileNotFound(path) => write!(f, "File not found: {}", path.display()),
@@ -25,4 +26,4 @@ impl std::fmt::Display for Error<'_> {
     }
 }
 
-impl std::error::Error for Error<'_> {}
+impl std::error::Error for Error {}
