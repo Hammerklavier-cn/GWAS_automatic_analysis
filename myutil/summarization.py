@@ -600,7 +600,10 @@ def generate_regression_summary(
     has_mperm = any(r.mperm_path is not None for r in regression_results)
 
     for res in regression_results:
-        df = parse_regression_result(res.result_path)
+        try:
+            df = parse_regression_result(res.result_path)
+        except FileNotFoundError as e:
+            logging.warning(f"{e}")
         if df.height == 0:
             logging.warning("No data in %s, skipping.", res.result_path)
             continue
