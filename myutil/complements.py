@@ -250,7 +250,7 @@ def extract_phenotype_info(
     phenotype_files: list[PhenotypeFile] = []
     for phenotype, lf in lf_to_save:
         save_path = f"{save_dir}/{phenotype}.tsv"
-        lf.sink_csv(save_path, separator="\t")
+        lf.drop_nulls().drop_nans().sink_csv(save_path, separator="\t")
         phenotype_files.append(PhenotypeFile(name=phenotype, path=save_path))
 
     return phenotype_files
