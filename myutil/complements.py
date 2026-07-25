@@ -178,8 +178,8 @@ def _work_thread(
         logger.error("\nError: %s", e)
 
 def extract_phenotype_info(
-    input_name: str,
-    pheno_info_path: str
+    pheno_info_path: str,
+    save_dir: str,
 ) -> list[PhenotypeFile]:
     """
     Extract phenotype information from a file,
@@ -212,227 +212,37 @@ def extract_phenotype_info(
     if not os.path.exists(pheno_info_path):
         logger.error("Phenotype info file does not exist. Given: %s", pheno_info_path)
         sys.exit(1)
-    if pheno_info_path.endswith('.csv'):
-        headers = pl.read_csv(
-            pheno_info_path,
-            n_rows=0,
-            separator=",",
-            has_header=True,
-            infer_schema=False,
-            ignore_errors=True,
-            truncate_ragged_lines=True
-        ).columns
-    elif pheno_info_path.endswith('.tsv'):
-        headers = pl.read_csv(
-            pheno_info_path,
-            n_rows=0,
-            separator="\t",
-            has_header=True,
-            infer_schema=False,
-            ignore_errors=True,
-            truncate_ragged_lines=True
-        ).columns
-    else:
-        headers = pl.read_csv(pheno_info_path, n_rows=0, has_header=True, infer_schema=False).columns
-    logger.debug("headers: %s", headers)
-    accepted_headers: list[str] = []
-    count = 0
-    iid_header = None
 
-    pheno_no = 0
-    last_pheno_no: int = 0
-    i_min = np.inf; j_min = np.inf
-
-    for header in headers:
-        # show progress bar
-        count += 1
-        progress_bar.print_progress(f"processing {header}", len(headers), count)
-
-        # i_min = np.inf; j_min = np.inf
-
-        if re.match(r'^f\.\d+\.\d+\.\d+$', header):
-            logger.debug("%s is a valid phenotype name", header)
-            # get version by python regex
-            pattern = r"^f\.(?P<first>\d+)\.(?P<second>\d)\.(?P<third>\d+)$"
-            match = re.match(pattern, header)
-            pheno_no = int(match.group('first')) # type: ignore
-            i = int(match.group('second')) # type: ignore
-            j = int(match.group('third')) # type: ignore
-            #-- print(f"++--++{pheno_no=}, {i=}, {j=}, {last_pheno_no=}, {i_min=}, {j_min=}")
-            ## if not save pheno, reset i_min and j_min and last_pheno_no
-            if pheno_no != last_pheno_no:
-                #-- print(f"\n{pheno_no=} does not match {last_pheno_no=}")
-                logger.debug("phenotype %d is accepted", pheno_no)
-                last_pheno_no = pheno_no
-                accepted_headers.append(header)
-                i_min = i; j_min = j
-            ## if i or j is smaller than i_min or j_min, replace the former accepted header
-            elif i <= i_min and j <= j_min:
-                #-- print(f"\n{i=}, {i_min=}, {j=}, {j_min=}")
-                logger.warning("\nheader %s is accepted, former accepted header %s should be deprecated.", header, accepted_headers.pop())
-                i_min = i; j_min = j
-                accepted_headers.append(header)
-            else:
-                logger.debug("column %s is not accepted", header)
-
-        elif re.match(r'^f\.eid.*', header):
-            logger.debug("%s is the header of IID column", header)
-            iid_header = header
-        else:
-            logger.debug("%s is not a valid phenotype name", header)
-    if not iid_header:
-        logger.error("No IID column found!")
-        sys.exit(4)
-    logger.info("Accepted phenotype names: %r", accepted_headers)
-
-    fam_df = pl.read_csv(
-        f"{input_name}.fam",
-        columns=[0,1],
-        separator=" ",
+    pheno_lf = pl.scan_csv(
+        pheno_info_path,
+        separator="\t" if pheno_info_path.endswith('.tsv') else ",",
+        has_header=True,
         infer_schema=False,
-        new_columns=["FID", "IID"]
+        truncate_ragged_lines=True,
     )
+    headers = pheno_lf.collect_schema().names()
+    logger.debug("headers: %s", headers)
+    assert len(headers) >= 3, "phenotype info file must have at least three columns"
 
-    # Split into multiple files, each of wich contains
-    pattern = r"^-*\d+\.?\d*$"
-    count = 0
-    for header in accepted_headers:
-        progress_bar.print_progress(
-            f"Processing {header}",
-            len(accepted_headers),
-            count := count + 1
-        )
-        if pheno_info_path.endswith(".tsv"):
-            pheno_df = pl.read_csv(
-                pheno_info_path,
-                separator="\t",
-                columns=[iid_header, header],
-                infer_schema=False,
-                ignore_errors=True
-            )
-        elif pheno_info_path.endswith(".csv"):
-            pheno_df = pl.read_csv(
-                pheno_info_path,
-                separator=",",
-                columns=[iid_header, header],
-                infer_schema=False,
-                ignore_errors=True
-            )
-        else:
-            pheno_df = pl.read_csv(
-                pheno_info_path,
-                columns=[iid_header, header],
-                infer_schema=False
-            )
+    # Force override first two columns as FID and IID
+    if headers[0] != "FID" or headers[1] != "IID":
+        headers[0] = "FID"
+        headers[1] = "IID"
 
-        # remove "NA" cells
-        pheno_df = pheno_df.filter(
-            pl.col(header) != "NA"
-        )
-        pheno_df = pheno_df.drop_nulls()
+    os.makedirs(save_dir, exist_ok=True)
+    lf_to_save: list[tuple[str, pl.LazyFrame]] = []
+    for phenotype in headers[2:]:
+        lf = pheno_lf.select([pl.col("FID"), pl.col("IID"), pl.col(phenotype)])
+        lf_to_save.append((phenotype, lf))
 
-        pheno_df = pheno_df.with_columns(
-            pl.col(header).cast(pl.Float32, strict=False).alias(f"{header}_casted")
-        )
+    phenotype_files: list[PhenotypeFile] = []
+    for phenotype, lf in lf_to_save:
+        save_path = f"{save_dir}/{phenotype}.tsv"
+        lf.sink_csv(save_path, separator="\t")
+        phenotype_files.append(PhenotypeFile(name=phenotype, path=save_path))
 
-        null_ratio = 1 - pheno_df.drop_nulls().height / pheno_df.height
-        # High null_ratio indicates that this column might not describe phenotype.
-        if null_ratio > 0.1:
-            logger.warning(f"{header} is not a phenotype column: null ratio = %s", null_ratio)
-            continue
+    return phenotype_files
 
-        pheno_df = pheno_df.drop_nulls().drop(f"{header}_casted")
-
-        pheno_to_save = fam_df.join(
-            pheno_df,
-            how="inner",
-            left_on="IID", right_on=iid_header
-        ).select("FID", "IID", header)
-
-        pheno_to_save.write_csv(
-            f"{input_name}_{header}.tsv",
-            separator="\t",
-            include_header=True,
-        )
-
-        generated_files.append(PhenotypeFile(header, f"{input_name}_{header}.tsv"))
-
-    return generated_files
-
-    # generated_files_queue = Manager().Queue(maxsize=len(accepted_headers)*2)
-    # pattern = r"^-*\d+\.?\d*$"
-    # with ProcessPoolExecutor(max_workers=int(float(os.cpu_count())/1.)) as pool:
-    #     count = 0
-    #     #-- print(f"\nall headers: {headers} \naccepted headers: {accepted_headers}")
-    #     futures: list[FutureClass] = []
-    #     for header in accepted_headers:
-    #         # progress_bar.print_progress(f"processing {header}", len(accepted_headers), count := count + 1)
-    #         pool.submit(
-    #             progress_bar.print_progress, f"processing {header}", len(accepted_headers), count := count + 1
-    #         )
-    #         future = pool.submit(
-    #             _work_thread,
-    #                 header, pattern,
-    #                 generated_files_queue,
-    #                 fam_df,
-    #                 iid_header, input_name, pheno_info_path
-    #         )
-    #         if future is None:
-    #             logger.error("future is None!")
-    #         else:
-    #             logger.debug("future is not None!")
-    #             futures.append(future)
-    #     for future in as_completed(futures):
-    #         try:
-    #             result = future.result()
-    #             #-- print(f"Task completed with result: {result}")
-    #         except Exception as e:
-    #             logging.warning(f"Caught an exception from a worker thread: {e}")
-
-    # '''for header in accepted_headers:
-    #     progress_bar.print_progress(f"processing {header}", len(accepted_headers), count := count + 1)
-    #     _work_thread(header, pattern, generated_files_queue, fam_df, iid_header, input_name, pheno_info_path)'''
-    #     # get all generated file paths from the queue
-
-    # generated_files = [generated_files_queue.get() for _ in range(generated_files_queue.qsize())]
-
-    # return generated_files
-
-    # # The following should be deprecated and adapted.
-    # count = 0; print()
-    # for header in accepted_headers:
-    #     count += 1
-    #     progress_bar.print_progress(f"processing {header}", len(accepted_headers), count)
-    #     pheno_df = pd.read_csv(
-    #         pheno_info_path,
-    #         usecols=[iid_header, header], sep=r"\s+",
-    #         dtype=pd.StringDtype()
-    #     )
-    #     # replace NA and other strings with -9
-    #     pattern = r"^-*\d+\.?\d*$"
-    #     pheno_df.loc[:, header] = pheno_df.loc[:, header].fillna("-9")
-    #     for i in range(len(pheno_df)):
-    #         if pheno_df.iloc[i, 1] == np.nan:
-    #             pheno_df.iloc[i, 1] = "-9"
-    #             logger.debug("%s is replaced with -9, for it is not available.", pheno_df.iloc[i, 1])
-    #         elif re.match(pattern, pheno_df.iloc[i, 1]):
-    #             logger.debug("%s is a valid phenotype number")
-    #         elif re.match(r"nan?", pheno_df.iloc[i, 1], re.IGNORECASE):
-    #             pheno_df.iloc[i, 1] = "-9"
-    #             logger.debug("%s is replaced with -9, for it is not available.", pheno_df.iloc[i, 1])
-
-    #     # merge phenotype data with .fam in order to complement FID.
-    #     pheno_tosave = pd.merge(
-    #         fam_df, pheno_df,
-    #         how="inner", left_on="IID", right_on=iid_header
-    #     ).loc[:,["FID", "IID", header]]
-    #     pheno_tosave.to_csv(
-    #         f"{input_name}_{header}.txt",
-    #         sep='\t', header=True, index=False
-    #     )
-    #     generated_files[header] = f"{input_name}_{header}.txt"
-
-    # return generated_files
 
 def gender_complement(
     plink_path: str,
