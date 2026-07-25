@@ -299,7 +299,7 @@ if __name__ == "__main__":
     match fm.phenotype_file_path, fm.phenotype_folder_path:
         case str() as path, None:
             phenotype_files = extract_phenotype_info(
-                fm.output_name_temp_root + "_standardised", path
+                path, "phenotypes"
             )
         case None, str() as path:
             phenotype_files = [
