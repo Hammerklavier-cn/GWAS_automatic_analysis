@@ -125,6 +125,7 @@ def parse_regression_result(result_path: str) -> pl.DataFrame:
         has_header=False,
         skip_rows=1,
         new_columns=["whole_line"],
+        infer_schema=False
     )
     df = df.select(
         pl.col("whole_line")
@@ -136,7 +137,7 @@ def parse_regression_result(result_path: str) -> pl.DataFrame:
     df = df.select(
         [
             pl.col("whole_line").list.get(i).alias(header)
-            for i, header in enumerate(_REGRESSION_HEADERS)
+                for i, header in enumerate(_REGRESSION_HEADERS)
         ]
     ).with_columns(
         pl.col("BP").cast(pl.Int64),
@@ -434,8 +435,10 @@ def linear_regression(
         # covariate effect rows are kept in the report (no 'hide-covar').
         "--linear", "intercept", "sex", "genotypic"
     ] + ([f"mperm={mperm}"] if mperm else []) \
-    + (["--covar", covariates, "keep-pheno-on-missing-cov"] if covariates else []) + \
-    ["--out", output_prefix]
+    + (["--covar", covariates, "keep-pheno-on-missing-cov"] if covariates else []) \
+    + ["--out", output_prefix]
+    # Use this as a hack if there is an error of insufficient memory but actually you have enough.
+    # + ["--memory", "26000"] # Ask for 26GB of memory
 
     try:
         subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
