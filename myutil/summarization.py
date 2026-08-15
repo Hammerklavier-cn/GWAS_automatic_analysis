@@ -1,3 +1,4 @@
+from polars.exceptions import DuplicateError
 from dataclasses import dataclass
 import logging, os
 import sys
@@ -601,17 +602,18 @@ def generate_regression_summary(
 
     for res in regression_results:
         try:
-            df = parse_regression_result(res.result_path)
+            regression_df = parse_regression_result(res.result_path)
         except FileNotFoundError as e:
-            logging.warning(f"{e}")
-        if df.height == 0:
+            logging.warning(f"{e}. Skipping.")
+            continue
+        if regression_df.height == 0:
             logging.warning("No data in %s, skipping.", res.result_path)
             continue
 
         # Bonferroni-corrected raw p-value P' = P * bonferroni_n is only
         # meaningful for the additive SNP test; covariate tests are not
         # multiple-testing-corrected (their P' is left blank).
-        df = df.with_columns(
+        regression_df = regression_df.with_columns(
             pl.when(pl.col("TEST") == "ADD")
             .then(pl.col("P") * res.bonferroni_n)
             .otherwise(None)
@@ -619,37 +621,44 @@ def generate_regression_summary(
         )
 
         if res.mperm_path is not None:
-            mperm_df = _parse_regression_mperm_file(res.mperm_path).rename(
-                {"EMP1": "PERM_P_1", "EMP2": "PERM_P_2"}
-            )
+            try:
+                mperm_df = _parse_regression_mperm_file(res.mperm_path).rename(
+                    {"EMP1": "PERM_P_1", "EMP2": "PERM_P_2"}
+                )
+            except FileNotFoundError:
+                schema = {"CHR": pl.String, "SNP": pl.String, "PERM_P_1": pl.Float64, "PERM_P_2": pl.Float64}
+                mperm_df = pl.DataFrame(schema=schema)
             # Attach the permutation p-values via a left join so the original
             # per-variant row order (each SNP's ADD/covariate rows together) is
             # preserved; the values are then blanked out on non-additive rows
             # since permutation only describes the per-variant test.
-            df = df.join(mperm_df, on="SNP", how="left").with_columns(
-                pl.when(pl.col("TEST") == "ADD")
-                .then(pl.col("PERM_P_1"))
-                .otherwise(None)
-                .alias("PERM_P_1"),
-                pl.when(pl.col("TEST") == "ADD")
-                .then(pl.col("PERM_P_2"))
-                .otherwise(None)
-                .alias("PERM_P_2"),
-            )
+            try:
+                regression_df = regression_df.join(mperm_df, on="SNP", how="left").with_columns(
+                    pl.when(pl.col("TEST") == "ADD")
+                        .then(pl.col("PERM_P_1"))
+                        .otherwise(None)
+                        .alias("PERM_P_1"),
+                    pl.when(pl.col("TEST") == "ADD")
+                        .then(pl.col("PERM_P_2"))
+                        .otherwise(None)
+                        .alias("PERM_P_2"),
+                )
+            except DuplicateError as e:
+                logging.warning(f"{e}\n\nleft:{regression_df.columns}\n{regression_df}\n\nright:{mperm_df.columns}\n{mperm_df}")
         else:
-            df = df.with_columns(
+            regression_df = regression_df.with_columns(
                 pl.lit(None, dtype=pl.Float64).alias("PERM_P_1"),
                 pl.lit(None, dtype=pl.Float64).alias("PERM_P_2"),
             )
 
-        df = df.with_columns(
+        regression_df = regression_df.with_columns(
             pl.lit(res.gender.value).alias("gender"),
             pl.lit(res.ethnic_name).alias("ethnic"),
             pl.lit(res.phenotype_name).alias("phenotype"),
             pl.lit(res.kind).alias("kind"),
         )
 
-        concat_list.append(df)
+        concat_list.append(regression_df)
 
     if len(concat_list) == 0:
         logging.warning("No regression results to summarise.")
