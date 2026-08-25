@@ -6,15 +6,15 @@ import matplotlib.pyplot as plt
 from typing import Sequence
 
 
-class QassocColumns(Enum):
+class RegressionColumns(Enum):
     CHR = "CHR"
     SNP = "SNP"
     BP = "BP"
+    A1 = "A1"
+    TEST = "TEST"
     NMISS = "NMISS"
-    BETA = "BETA"
-    SE = "SE"
-    R2 = "R2"
-    T = "T"
+    EFFECT = "EFFECT"
+    STAT = "STAT"
     P = "P"
     Pn = "P'"
     PERM_P_1 = "PERM_P_1"
@@ -22,30 +22,26 @@ class QassocColumns(Enum):
     GENDER = "gender"
     ETHNIC = "ethnic"
     PHENOTYPE = "phenotype"
-    G11 = "G11"
-    G12 = "G12"
-    G22 = "G22"
+    KIND = "kind"
 
 
-QASSOC_COLUMNS_SCHEMA = {
-    QassocColumns.CHR.value: pl.String,
-    QassocColumns.SNP.value: pl.String,
-    QassocColumns.BP.value: pl.Int64,
-    QassocColumns.NMISS.value: pl.Int64,
-    QassocColumns.BETA.value: pl.Float64,
-    QassocColumns.SE.value: pl.Float64,
-    QassocColumns.R2.value: pl.Float64,
-    QassocColumns.T.value: pl.Float64,
-    QassocColumns.P.value: pl.Float64,
-    QassocColumns.Pn.value: pl.Float64,
-    QassocColumns.PERM_P_1.value: pl.Float64,
-    QassocColumns.PERM_P_2.value: pl.Float64,
-    QassocColumns.GENDER.value: pl.String,
-    QassocColumns.ETHNIC.value: pl.String,
-    QassocColumns.PHENOTYPE.value: pl.String,
-    QassocColumns.G11.value: pl.Float64,
-    QassocColumns.G12.value: pl.Float64,
-    QassocColumns.G22.value: pl.Float64,
+REGRESSION_COLUMNS_SCHEMA = {
+    RegressionColumns.CHR.value: pl.String,
+    RegressionColumns.SNP.value: pl.String,
+    RegressionColumns.BP.value: pl.Int64,
+    RegressionColumns.A1.value: pl.String,
+    RegressionColumns.TEST.value: pl.String,
+    RegressionColumns.NMISS.value: pl.Int64,
+    RegressionColumns.EFFECT.value: pl.Float64,
+    RegressionColumns.STAT.value: pl.Float64,
+    RegressionColumns.P.value: pl.Float64,
+    RegressionColumns.Pn.value: pl.Float64,
+    RegressionColumns.PERM_P_1.value: pl.Float64,
+    RegressionColumns.PERM_P_2.value: pl.Float64,
+    RegressionColumns.GENDER.value: pl.String,
+    RegressionColumns.ETHNIC.value: pl.String,
+    RegressionColumns.PHENOTYPE.value: pl.String,
+    RegressionColumns.KIND.value: pl.String,
 }
 
 
@@ -64,9 +60,9 @@ NULL_VALUES = ["NA", "Na", "na", "NAN", "NaN", "Nan", "nan", "NULL", "null"]
 
 def read_gwas_results(file_paths: list[str]) -> pl.LazyFrame:
     # results_df = pl.DataFrame(
-    #     schema=QASSOC_COLUMNS_SCHEMA,
+    #     schema=REGRESSION_COLUMNS_SCHEMA,
     # ).with_columns(
-    #     pl.col(QassocColumns.P.value).cast(
+    #     pl.col(RegressionColumns.P.value).cast(
     #         pl.Float64, strict=False).drop_nulls()
     # )
 
@@ -82,6 +78,14 @@ def read_gwas_results(file_paths: list[str]) -> pl.LazyFrame:
         if result_df.is_empty():
             continue
 
+        # The regression summary keeps one row per covariate (SEX, age, PCA, ...)
+        # besides the additive SNP test. Retain only the ADD rows so that each
+        # (SNP, phenotype, group) appears exactly once downstream.
+        if "TEST" in result_df.columns:
+            result_df = result_df.filter(pl.col("TEST") == "ADD")
+            if result_df.is_empty():
+                continue
+
         result_df_list.append(result_df)
 
     results_df: pl.DataFrame | None = None
@@ -93,11 +97,11 @@ def read_gwas_results(file_paths: list[str]) -> pl.LazyFrame:
                 mutual_header = [
                     s for s in header
                     if s in [
-                        column.value for column in QassocColumns
+                        column.value for column in RegressionColumns
                     ]
                 ]
                 results_df = result_df.select([
-                    pl.col(s).cast(QASSOC_COLUMNS_SCHEMA[s], strict=False)
+                    pl.col(s).cast(REGRESSION_COLUMNS_SCHEMA[s], strict=False)
                     for s in mutual_header
                 ]).drop_nulls()
 
@@ -107,7 +111,7 @@ def read_gwas_results(file_paths: list[str]) -> pl.LazyFrame:
                 verified_header = [
                     s for s in header
                     if s in [
-                        column.value for column in QassocColumns
+                        column.value for column in RegressionColumns
                     ]
                 ]
                 old_mutual_header = mutual_header
@@ -124,7 +128,7 @@ def read_gwas_results(file_paths: list[str]) -> pl.LazyFrame:
                         mutual_header
                     ).cast(
                         {
-                            col: QASSOC_COLUMNS_SCHEMA[col]
+                            col: REGRESSION_COLUMNS_SCHEMA[col]
                             for col in mutual_header
                         }
                     )
@@ -154,9 +158,9 @@ def concatenate_results(results_lf: pl.LazyFrame, reference_lf: pl.LazyFrame) ->
     merged_results =  (
         results_lf
             .with_columns(
-                field_id=pl.col(QassocColumns.PHENOTYPE.value).str.split(".").list.get(1)
+                field_id=pl.col(RegressionColumns.PHENOTYPE.value).str.split(".").list.get(1)
             )
-            .rename({QassocColumns.PHENOTYPE.value: "f.id"})
+            .rename({RegressionColumns.PHENOTYPE.value: "f.id"})
             .join(
                 reference_lf,
                 left_on="field_id",
@@ -169,10 +173,9 @@ def concatenate_results(results_lf: pl.LazyFrame, reference_lf: pl.LazyFrame) ->
         merged_results
             .group_by(ReferenceColumns.PHENOTYPE.value)
             .agg(
-                pl.col(QassocColumns.BETA.value).mean().alias("beta_mean"),
-                pl.col(QassocColumns.SE.value).mean().alias("se_mean"),
-                pl.col(QassocColumns.R2.value).mean().alias("r2_mean"),
-                pl.col(QassocColumns.P.value).mean().alias("p_mean"),
+                pl.col(RegressionColumns.EFFECT.value).mean().alias("effect_mean"),
+                pl.col(RegressionColumns.STAT.value).mean().alias("stat_mean"),
+                pl.col(RegressionColumns.P.value).mean().alias("p_mean"),
             )
     )
     return merged_results, avg_lf
@@ -197,8 +200,8 @@ def snp_frequency_rank(
     RELATED_PHENO_OCCUR_FREQ = "related phenotype occurrence frequency"
 
     result_lf = result_lf.with_columns(
-        field_id=pl.col(QassocColumns.PHENOTYPE.value).str.split(".").list.get(1)
-    ).drop(QassocColumns.PHENOTYPE.value)
+        field_id=pl.col(RegressionColumns.PHENOTYPE.value).str.split(".").list.get(1)
+    ).drop(RegressionColumns.PHENOTYPE.value)
 
     rank_lf = (
         result_lf.join(
@@ -210,15 +213,15 @@ def snp_frequency_rank(
         .with_columns(
             pl.concat_str(
                 [
-                    pl.col(QassocColumns.ETHNIC.value),
-                    pl.col(QassocColumns.GENDER.value),
+                    pl.col(RegressionColumns.ETHNIC.value),
+                    pl.col(RegressionColumns.GENDER.value),
                     pl.col(ReferenceColumns.PHENOTYPE.value)
                 ],
                 separator="-"
             )
                 .alias("$(ethnic)-$(gender)-$(phenotype)")
         )
-        .group_by(QassocColumns.SNP.value)
+        .group_by(RegressionColumns.SNP.value)
         .agg(
             pl.col("$(ethnic)-$(gender)-$(phenotype)"),
             pl.col("$(ethnic)-$(gender)-$(phenotype)").count().alias(RELATED_PHENO_OCCUR_FREQ)
@@ -233,7 +236,7 @@ def snp_frequency_rank(
     rank_lf.collect().write_excel(f"{save_path}.xlsx")
 
     rank_head_df = rank_lf.head(50).select(
-        QassocColumns.SNP.value, RELATED_PHENO_OCCUR_FREQ).collect()
+        RegressionColumns.SNP.value, RELATED_PHENO_OCCUR_FREQ).collect()
 
     fig, ax = plt.subplots()
     fig.set_dpi(150)
@@ -242,7 +245,7 @@ def snp_frequency_rank(
     ax.xaxis.set_tick_params(rotation=90)
 
     ax.bar(
-        rank_head_df[QassocColumns.SNP.value],
+        rank_head_df[RegressionColumns.SNP.value],
         rank_head_df[RELATED_PHENO_OCCUR_FREQ],
         linewidth=1,
         width=0.6,
@@ -284,8 +287,8 @@ def snp_phenotype_pair_rank(
     RELATED_PHENOTYPE_PAIRS_FRQ = "SNPs' phenotype pairs frequency"
 
     result_lf = result_lf.with_columns(
-        field_id=pl.col(QassocColumns.PHENOTYPE.value).str.split(".").list.get(1)
-    ).drop(QassocColumns.PHENOTYPE.value)
+        field_id=pl.col(RegressionColumns.PHENOTYPE.value).str.split(".").list.get(1)
+    ).drop(RegressionColumns.PHENOTYPE.value)
 
     rank_lf = (
         result_lf.join(
@@ -296,14 +299,14 @@ def snp_phenotype_pair_rank(
         .with_columns(
             pl.concat_str(
                 [
-                    pl.col(QassocColumns.ETHNIC.value),
-                    pl.col(QassocColumns.GENDER.value),
+                    pl.col(RegressionColumns.ETHNIC.value),
+                    pl.col(RegressionColumns.GENDER.value),
                 ],
                 separator="-"
             )
                 .alias("$(ethnic)-$(gender)")
         )
-        .group_by(QassocColumns.SNP.value, ReferenceColumns.PHENOTYPE.value)
+        .group_by(RegressionColumns.SNP.value, ReferenceColumns.PHENOTYPE.value)
         .agg(pl.col("$(ethnic)-$(gender)").alias("[$($(ethnic)-$(gender))]"))
         .with_columns(
             pl.concat_list(ReferenceColumns.PHENOTYPE.value)
@@ -315,7 +318,7 @@ def snp_phenotype_pair_rank(
             )
                 .alias("[$($(ethnic)-$(gender),), $(phenotype)]")
         )
-        .group_by(QassocColumns.SNP.value)
+        .group_by(RegressionColumns.SNP.value)
         .agg(
             pl.col("[$($(ethnic)-$(gender),), $(phenotype)]"),
             pl.col("[$($(ethnic)-$(gender),), $(phenotype)]").count().alias(RELATED_PHENOTYPE_PAIRS_FRQ)
@@ -330,7 +333,7 @@ def snp_phenotype_pair_rank(
     rank_lf.collect().write_excel(f"{save_path}.xlsx")
 
     rank_head_df = rank_lf.head(50).select(
-        QassocColumns.SNP.value, RELATED_PHENOTYPE_PAIRS_FRQ).collect()
+        RegressionColumns.SNP.value, RELATED_PHENOTYPE_PAIRS_FRQ).collect()
 
     fig, ax = plt.subplots()
     fig.set_dpi(150)
@@ -339,7 +342,7 @@ def snp_phenotype_pair_rank(
     ax.xaxis.set_tick_params(rotation=90)
 
     ax.bar(
-        rank_head_df[QassocColumns.SNP.value],
+        rank_head_df[RegressionColumns.SNP.value],
         rank_head_df[RELATED_PHENOTYPE_PAIRS_FRQ],
         linewidth=1,
         width=0.6,
@@ -380,8 +383,8 @@ def snp_ethnicity_pair_rank(
     """
     RELATED_ETHNICITY_PAIRS_FRQ = "SNPs' ethnicity pairs frequency"
     result_lf = result_lf.with_columns(
-        field_id=pl.col(QassocColumns.PHENOTYPE.value).str.split(".").list.get(1)
-    ).drop(QassocColumns.PHENOTYPE.value)
+        field_id=pl.col(RegressionColumns.PHENOTYPE.value).str.split(".").list.get(1)
+    ).drop(RegressionColumns.PHENOTYPE.value)
 
     rank_lf = (
         result_lf.join(
@@ -394,14 +397,14 @@ def snp_ethnicity_pair_rank(
         .with_columns(
             pl.concat_str(
                 [
-                    pl.col(QassocColumns.ETHNIC.value),
-                    pl.col(QassocColumns.GENDER.value),
+                    pl.col(RegressionColumns.ETHNIC.value),
+                    pl.col(RegressionColumns.GENDER.value),
                 ],
                 separator="-"
             )
                 .alias("$(ethnic)-$(gender)")
         )
-        .group_by(QassocColumns.SNP.value, "$(ethnic)-$(gender)")
+        .group_by(RegressionColumns.SNP.value, "$(ethnic)-$(gender)")
         .agg(pl.col(ReferenceColumns.PHENOTYPE.value).alias("[$(phenotype)]"))
         .with_columns(
             pl.concat_list(pl.col("$(ethnic)-$(gender)").alias("[$(ethnic)-$(gender)]"))
@@ -413,7 +416,7 @@ def snp_ethnicity_pair_rank(
             )
                 .alias("[$($(phenotype),), $(ethnic)-$(gender)]")
         )
-        .group_by(QassocColumns.SNP.value)
+        .group_by(RegressionColumns.SNP.value)
         .agg(
             pl.col("[$($(phenotype),), $(ethnic)-$(gender)]"),
             pl.col("[$($(phenotype),), $(ethnic)-$(gender)]").count().alias(RELATED_ETHNICITY_PAIRS_FRQ)
@@ -428,7 +431,7 @@ def snp_ethnicity_pair_rank(
     rank_lf.collect().write_excel(f"{save_path}.xlsx")
 
     rank_head_df = rank_lf.head(50).select(
-        QassocColumns.SNP.value, RELATED_ETHNICITY_PAIRS_FRQ).collect()
+        RegressionColumns.SNP.value, RELATED_ETHNICITY_PAIRS_FRQ).collect()
 
     fig, ax = plt.subplots()
     fig.set_dpi(150)
@@ -437,7 +440,7 @@ def snp_ethnicity_pair_rank(
     ax.xaxis.set_tick_params(rotation=90)
 
     ax.bar(
-        rank_head_df[QassocColumns.SNP.value],
+        rank_head_df[RegressionColumns.SNP.value],
         rank_head_df[RELATED_ETHNICITY_PAIRS_FRQ],
         linewidth=1,
         width=0.6,
@@ -550,9 +553,9 @@ def phenotype_frequency_rank(
     rank_lf = (
         result_lf
             .with_columns(
-                field_id=pl.col(QassocColumns.PHENOTYPE.value).str.split(".").list.get(1)
+                field_id=pl.col(RegressionColumns.PHENOTYPE.value).str.split(".").list.get(1)
             )
-            .drop(QassocColumns.PHENOTYPE.value)
+            .drop(RegressionColumns.PHENOTYPE.value)
             .join(
                 reference_lf,
                 left_on="field_id",
@@ -563,9 +566,9 @@ def phenotype_frequency_rank(
             .with_columns(
                 pl.concat_str(
                     [
-                        pl.col(QassocColumns.ETHNIC.value),
-                        pl.col(QassocColumns.GENDER.value),
-                        pl.col(QassocColumns.SNP.value),
+                        pl.col(RegressionColumns.ETHNIC.value),
+                        pl.col(RegressionColumns.GENDER.value),
+                        pl.col(RegressionColumns.SNP.value),
                     ],
                     separator="-"
                 ).alias("$(ethnic)-$(gender)-$(snp)")
@@ -642,14 +645,14 @@ def phenotype_snp_pair_rank(
     rank_lf = (
         result_lf
             .with_columns(
-                pl.col(QassocColumns.PHENOTYPE.value)
+                pl.col(RegressionColumns.PHENOTYPE.value)
                     .str
                     .split(".")
                     .list
                     .get(1)
                     .alias("field_id")
             )
-            .drop(QassocColumns.PHENOTYPE.value)
+            .drop(RegressionColumns.PHENOTYPE.value)
             .join(
                 reference_lf,
                 left_on="field_id",
@@ -659,21 +662,21 @@ def phenotype_snp_pair_rank(
             .with_columns(
                 pl.concat_str(
                     [
-                        pl.col(QassocColumns.ETHNIC.value),
-                        pl.col(QassocColumns.GENDER.value),
+                        pl.col(RegressionColumns.ETHNIC.value),
+                        pl.col(RegressionColumns.GENDER.value),
                     ],
                     separator="-"
                 ).alias("$(ethnic)-$(gender)")
             )
-            .group_by(QassocColumns.SNP.value, ReferenceColumns.PHENOTYPE.value)
+            .group_by(RegressionColumns.SNP.value, ReferenceColumns.PHENOTYPE.value)
             .agg(pl.col("$(ethnic)-$(gender)").alias("[$($(ethnic)-$(gender))]"))
             .with_columns(
-                pl.concat_list(QassocColumns.SNP.value)
+                pl.concat_list(RegressionColumns.SNP.value)
             )
             .with_columns(
                 pl.concat_list(
                     pl.col("[$($(ethnic)-$(gender))]"),
-                    pl.col(QassocColumns.SNP.value),
+                    pl.col(RegressionColumns.SNP.value),
                 )
                     .alias("[$($(ethnic)-$(gender),), $(SNP)]")
             )
@@ -746,7 +749,7 @@ def phenotype_ethnicity_pair_rank(
     rank_lf = (
         result_lf
             .with_columns(
-                pl.col(QassocColumns.PHENOTYPE.value)
+                pl.col(RegressionColumns.PHENOTYPE.value)
                     .str
                     .split(".")
                     .list
@@ -763,8 +766,8 @@ def phenotype_ethnicity_pair_rank(
             .with_columns(
                 pl.concat_str(
                     [
-                        pl.col(QassocColumns.ETHNIC.value),
-                        pl.col(QassocColumns.GENDER.value),
+                        pl.col(RegressionColumns.ETHNIC.value),
+                        pl.col(RegressionColumns.GENDER.value),
                     ],
                     separator="-"
                 )
@@ -775,7 +778,7 @@ def phenotype_ethnicity_pair_rank(
                 "$(ethnic)-$(gender)"
             )
             .agg(
-                pl.col(QassocColumns.SNP.value).alias("[$($(SNP),)]")
+                pl.col(RegressionColumns.SNP.value).alias("[$($(SNP),)]")
             )
             .with_columns(
                 pl.concat_list(

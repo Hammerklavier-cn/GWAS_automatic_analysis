@@ -4,9 +4,7 @@ import libutils
 import polars as pl
 
 INPUT_FILES = (
-    "../../results/MRC1-clean_ethnic-results/MRC1-part3-split_gender/summary-q_adjusted.tsv",
-    "../../results/MRC1-clean_ethnic-results/MRC1-part2-split_gender/summary-q_adjusted.tsv",
-    "../../results/MRC1-clean_ethnic-results/MRC1-part1-split_gender/summary-q_adjusted.tsv",
+    "../../test/summary-assoc-significant.tsv",
 )
 REFERENCE_FILE = "run/reference.tsv"
 
