@@ -1,58 +1,10 @@
 use std::{ops::Deref, path::Path, process::Command};
 
 use anyhow::{Result, anyhow};
-use fm::{FileManage, VcfFile};
+use fm::VcfFile;
 
 pub fn add(left: u64, right: u64) -> u64 {
     left + right
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use anyhow::Result;
-    use fm::FileManage;
-    use std::path::PathBuf;
-
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-
-    #[test]
-    fn test_concat_vcf_files() -> Result<()> {
-        let current_dir = std::env::current_dir()?;
-        println!("Current working directory: {}", current_dir.display());
-        let vcf_concat = fm::Binary::VcfConcat;
-
-        vcf_concat.set_env::<&str>(None)?;
-
-        let input_vcfs = vec![
-            "../../run/MRC1_part1-filtered.recode.vcf",
-            "../../run/MRC1_part2-filtered.recode.vcf",
-            "../../run/MRC1_part3-filtered.recode.vcf",
-        ]
-        .into_iter()
-        .map(|s| {
-            VcfFile::builder(&PathBuf::from(s))
-                .will_be_deleted(false)
-                .build()
-        })
-        .filter_map(|result| result.ok())
-        .collect::<Vec<_>>();
-
-        if input_vcfs.len() == 0 {
-            return Err(anyhow!("No input VCF files provided"));
-        }
-
-        let output_path = PathBuf::from("../../run/MRC1-concat-filtered.recode");
-
-        let mut res_vcf = concat_vcf_files(input_vcfs, &output_path)?;
-        res_vcf.set_will_be_deleted(false);
-
-        Ok(())
-    }
 }
 
 pub fn concat_vcf_files<T: AsRef<Path>>(
@@ -104,4 +56,51 @@ pub fn concat_vcf_files<T: AsRef<Path>>(
     );
 
     Ok(output_vcf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fm::FileManage;
+    use std::path::PathBuf;
+
+    #[test]
+    fn it_works() {
+        let result = add(2, 2);
+        assert_eq!(result, 4);
+    }
+
+    #[test]
+    fn test_concat_vcf_files() -> Result<()> {
+        let current_dir = std::env::current_dir()?;
+        println!("Current working directory: {}", current_dir.display());
+        let vcf_concat = fm::Binary::VcfConcat;
+
+        vcf_concat.set_env::<&str>(None)?;
+
+        let input_vcfs = vec![
+            "../../run/MRC1_part1-filtered.recode.vcf",
+            "../../run/MRC1_part2-filtered.recode.vcf",
+            "../../run/MRC1_part3-filtered.recode.vcf",
+        ]
+        .into_iter()
+        .map(|s| {
+            VcfFile::builder(&PathBuf::from(s))
+                .will_be_deleted(false)
+                .build()
+        })
+        .filter_map(|result| result.ok())
+        .collect::<Vec<_>>();
+
+        if input_vcfs.is_empty() {
+            return Err(anyhow!("No input VCF files provided"));
+        }
+
+        let output_path = PathBuf::from("../../run/MRC1-concat-filtered.recode");
+
+        let mut res_vcf = concat_vcf_files(input_vcfs, &output_path)?;
+        res_vcf.set_will_be_deleted(false);
+
+        Ok(())
+    }
 }

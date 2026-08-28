@@ -98,14 +98,12 @@ fn main() -> Result<()> {
         for entry in std::fs::read_dir(&folder)? {
             let entry = entry?;
             let path = entry.path();
-            if path.is_file() {
-                if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-                    if ext == "vcf" || (ext == "gz" && path.to_str().unwrap().ends_with(".vcf.gz"))
-                    {
-                        let vcf_file = VcfFile::builder(&path).will_be_deleted(false).build()?;
-                        vcf_files.push(vcf_file);
-                    }
-                }
+            if path.is_file()
+                && let Some(ext) = path.extension().and_then(|e| e.to_str())
+                && (ext == "vcf" || (ext == "gz" && path.to_string_lossy().ends_with(".vcf.gz")))
+            {
+                let vcf_file = VcfFile::builder(&path).will_be_deleted(false).build()?;
+                vcf_files.push(vcf_file);
             }
         }
     }
@@ -172,7 +170,7 @@ fn main() -> Result<()> {
     // Concatenate filtered vcfs
     println!("====Concatenating filtered vcf files...====");
 
-    let vcf_file = concat_vcf::concat_vcf_files(vcf_files, &temp_path.join(format!("concated")))?;
+    let vcf_file = concat_vcf::concat_vcf_files(vcf_files, temp_path.join("concated"))?;
 
     // annotation
     println!("====Anotating vcf file...====");

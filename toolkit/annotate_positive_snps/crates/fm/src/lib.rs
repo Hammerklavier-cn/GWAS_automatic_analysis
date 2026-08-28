@@ -180,7 +180,7 @@ impl Binary {
                         path
                     )),
                 },
-                Err(_) => match which::which(&self.name()) {
+                Err(_) => match which::which(self.name()) {
                     Ok(path) => unsafe {
                         std::env::set_var(self.env_name(), path);
                         Ok(())

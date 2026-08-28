@@ -37,7 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     std::env::set_var("SNPEFF_PATH", path.to_str().unwrap());
                 }
             } else {
-                return Err(format!("snpeff not found at {}", path.display().to_string()).into());
+                return Err(format!("snpeff not found at {}", path.display()).into());
             }
         }
         None => {

@@ -26,7 +26,7 @@ mod tests {
 pub fn parse_ann_vcf_result<T: AsRef<Path>>(vcf_file: VcfFile, save_path: T) -> Result<()> {
     let file_path = vcf_file.get_path();
     // Open vcf file
-    let vcf_file = File::open(&file_path)
+    let vcf_file = File::open(file_path)
         .with_context(move || anyhow!("Failed to open {}", file_path.display()))?;
     let reader = io::BufReader::new(vcf_file);
 
@@ -40,14 +40,14 @@ pub fn parse_ann_vcf_result<T: AsRef<Path>>(vcf_file: VcfFile, save_path: T) -> 
 
     let mut line_index: u64 = 0;
     for line in reader.lines().map(|l| l.unwrap()) {
-        line_index = line_index + 1;
+        line_index += 1;
         // TODO: Implement parsing logic here
         let parsed = vcf::parse_vcf_line(&line)?;
 
         match parsed {
             VcfRecord::Header(headers) => {
                 ann_header = Some(headers.clone());
-                writer.write(&format!("{}\n", headers.join("\t")).into_bytes())?;
+                writeln!(writer, "{}", headers.join("\t"))?;
             }
             VcfRecord::Record(records) => match &ann_header {
                 Some(header) => {
@@ -59,7 +59,7 @@ pub fn parse_ann_vcf_result<T: AsRef<Path>>(vcf_file: VcfFile, save_path: T) -> 
                             records.len()
                         ));
                     } else {
-                        writer.write(&format!("{}\n", records.join("\t")).into_bytes())?;
+                        writeln!(writer, "{}", records.join("\t"))?;
                     }
                 }
                 None => {
@@ -73,7 +73,7 @@ pub fn parse_ann_vcf_result<T: AsRef<Path>>(vcf_file: VcfFile, save_path: T) -> 
         }
     }
 
-    return Err(anyhow!("Not implemented yet!"));
+    Err(anyhow!("Not implemented yet!"))
 }
 
 pub(crate) mod vcf {
@@ -90,23 +90,21 @@ pub(crate) mod vcf {
         let re_header = Regex::new(r#""Functional annotations: '([^']*)'"#)?;
 
         match line.as_ref() {
-            line if line.starts_with("##INFO") => {
-                if let Some(caps) = re_header.captures(line) {
-                    if let Some(content) = caps.get(1) {
+            line if line.starts_with("##INFO") => match re_header.captures(line) {
+                Some(caps) => match caps.get(1) {
+                    Some(content) => {
                         // 分割字段并去除前后空格
                         let fields: Vec<String> = content
                             .as_str()
                             .split('|')
                             .map(|s| s.trim().to_string())
                             .collect();
-                        return Ok(VcfRecord::Header(fields));
-                    } else {
-                        return Err(anyhow!("Regex pattern failed to get ANN columns!"));
+                        Ok(VcfRecord::Header(fields))
                     }
-                } else {
-                    return Ok(VcfRecord::None);
-                }
-            }
+                    None => Err(anyhow!("Regex pattern failed to get ANN columns!")),
+                },
+                None => Ok(VcfRecord::None),
+            },
             line if !line.starts_with("#") => {
                 let fields: Vec<String> = line
                     .split('\t')
@@ -115,10 +113,10 @@ pub(crate) mod vcf {
                     .split('|')
                     .map(|s| s.trim().to_string())
                     .collect();
-                return Ok(VcfRecord::Record(fields));
+                Ok(VcfRecord::Record(fields))
             }
-            _ => return Ok(VcfRecord::None),
-        };
+            _ => Ok(VcfRecord::None),
+        }
 
         // return Ok(VcfRecord::Header(vec![]));
         // match line.as_ref().split('\t').collect::<Vec<&str>>().as_slice() {
