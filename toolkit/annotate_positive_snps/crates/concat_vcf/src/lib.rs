@@ -73,32 +73,35 @@ pub fn concat_vcf_files<T: AsRef<Path>>(
 
     // println!("Execute!");
 
-    let child = command
+    let mut child = command
         .spawn()
-        .map_err(|e| anyhow!("Failed to execute vcftools: {}", e))?;
-
-    // println!("Right after execution");
+        .map_err(|e| anyhow!("Failed to execute vcf-concat: {}", e))?;
 
     let command_output = child
         .stdout
+        .take()
         .ok_or_else(|| anyhow!("vcf-concat failed to generate any output."))?;
-
-    // println!("Before writing");
 
     let output_vcf = VcfFile::builder(&output_path.as_ref().with_extension("vcf"))
         .will_be_deleted(true)
         .set_check_existence(false)
         .build()?;
-    // println!("Right before writing");
     output_vcf.write_into(&mut std::io::BufReader::new(command_output))?;
-    // println!("Right after writing");
+
+    let status = child
+        .wait()
+        .map_err(|e| anyhow!("Failed to wait for vcf-concat: {}", e))?;
+    if !status.success() {
+        return Err(anyhow!(
+            "vcf-concat exited with status {}; the output file may be empty or truncated.",
+            status
+        ));
+    }
 
     println!(
         "Finished writing vcf-concat result to {}",
         output_vcf.deref().display()
     );
-
-    // output_vcf.set_will_be_deleted(false);
 
     Ok(output_vcf)
 }

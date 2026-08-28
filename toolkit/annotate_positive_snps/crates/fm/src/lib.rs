@@ -43,7 +43,17 @@ impl Drop for VcfFile {
     fn drop(&mut self) {
         if self.get_will_be_deleted() {
             println!("Delete temp file {}", self.get_path().display());
-            std::fs::remove_file(&self.path).unwrap();
+            // Never panic during drop (e.g. while an error is unwinding):
+            // a missing file simply means there is nothing to delete.
+            if let Err(e) = std::fs::remove_file(&self.path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!(
+                    "Warning: failed to delete temp file {}: {}",
+                    self.get_path().display(),
+                    e
+                );
+            }
         }
     }
 }
@@ -100,10 +110,8 @@ impl VcfFileBuilder {
                     self.path.display()
                 ));
             }
-            if !self.path.to_str().unwrap().ends_with(".vcf")
-                && !self.path.to_str().unwrap().ends_with(".vcf.gz")
-            {
-                // println!("{}, {}", !self.path.to_str().unwrap().ends_with(".vcf"), !self.path.to_str().unwrap().ends_with(".vcf.gz"));
+            let path_str = self.path.to_string_lossy();
+            if !path_str.ends_with(".vcf") && !path_str.ends_with(".vcf.gz") {
                 return Err(anyhow!("{} isn't a valid VCF file!", self.path.display()));
             }
         }
