@@ -103,7 +103,14 @@ def read_gwas_results(file_paths: list[str]) -> pl.LazyFrame:
                 results_df = result_df.select([
                     pl.col(s).cast(REGRESSION_COLUMNS_SCHEMA[s], strict=False)
                     for s in mutual_header
-                ]).drop_nulls()
+                ]).drop_nulls(
+                    subset=[
+                        RegressionColumns.SNP.value,
+                        RegressionColumns.P.value,
+                        RegressionColumns.EFFECT.value,
+                        RegressionColumns.STAT.value,
+                    ]
+                )
 
             case list(), list():
                 assert results_df is not None
@@ -187,7 +194,7 @@ def snp_frequency_rank(
     save_path: str = "results/snp_frequency_rank"
 ) -> pl.LazyFrame:
     """
-    Calculate the frequency rank of SNPs based on the occurrence frequency of related phenotypes.
+    Calculate the frequency rank of SNPs based on the number of related phenotypes.
 
     Args:
         result_lf (pl.LazyFrame): LazyFrame containing SNP data.
@@ -257,7 +264,7 @@ def snp_frequency_rank(
         ax.text(i[0], i[1], str(i[1]), ha="center", va="bottom")
 
     ax.set_title(
-        "Frequency Rank of SNPs' Significant Association with Phenotypes")
+        "Frequency Rank of SNPs' Significant Associations with Phenotypes in Populations")
     ax.set_xlabel("SNP")
     ax.set_ylabel("Frequency")
 
@@ -307,13 +314,13 @@ def snp_phenotype_pair_rank(
                 .alias("$(ethnic)-$(gender)")
         )
         .group_by(RegressionColumns.SNP.value, ReferenceColumns.PHENOTYPE.value)
-        .agg(pl.col("$(ethnic)-$(gender)").alias("[$($(ethnic)-$(gender))]"))
+        .agg(pl.col("$(ethnic)-$(gender)").alias("[$(ethnic)-$(gender),]"))
         .with_columns(
             pl.concat_list(ReferenceColumns.PHENOTYPE.value)
         )
         .with_columns(
             pl.concat_list(
-                pl.col("[$($(ethnic)-$(gender))]"),
+                pl.col("[$(ethnic)-$(gender),]"),
                 pl.col(ReferenceColumns.PHENOTYPE.value)
             )
                 .alias("[$($(ethnic)-$(gender),), $(phenotype)]")
@@ -354,7 +361,7 @@ def snp_phenotype_pair_rank(
         ax.text(i[0], i[1], str(i[1]), ha="center", va="bottom")
 
     ax.set_title(
-        "Frequency Rank of SNPs' Significant Association with Phenotypes (Pairwise)")
+        "Frequency Rank of SNPs' Significant Association with unique Phenotypes")
     ax.set_xlabel("SNP")
     ax.set_ylabel("Frequency")
 
@@ -371,7 +378,7 @@ def snp_ethnicity_pair_rank(
     save_path: str = "results/snp_ethnic_pair_rank"
 ) -> pl.LazyFrame:
     """
-    Calculate the frequency ranking of SNP-ethnicity pairs (no duplication).
+    Calculate the frequency ranking of ethnicity by SNP-ethnicity pairs (no duplication).
 
     Args:
         result_lf (pl.LazyFrame): Input LazyFrame containing GWAS results with SNP and ethnicity data.
@@ -405,13 +412,13 @@ def snp_ethnicity_pair_rank(
                 .alias("$(ethnic)-$(gender)")
         )
         .group_by(RegressionColumns.SNP.value, "$(ethnic)-$(gender)")
-        .agg(pl.col(ReferenceColumns.PHENOTYPE.value).alias("[$(phenotype)]"))
+        .agg(pl.col(ReferenceColumns.PHENOTYPE.value).alias("[$(phenotype),]"))
         .with_columns(
             pl.concat_list(pl.col("$(ethnic)-$(gender)").alias("[$(ethnic)-$(gender)]"))
         )
         .with_columns(
             pl.concat_list(
-                pl.col("[$(phenotype)]"),
+                pl.col("[$(phenotype),]"),
                 pl.col("[$(ethnic)-$(gender)]"),
             )
                 .alias("[$($(phenotype),), $(ethnic)-$(gender)]")
@@ -452,7 +459,7 @@ def snp_ethnicity_pair_rank(
         ax.text(i[0], i[1], str(i[1]), ha="center", va="bottom")
 
     ax.set_title(
-        "Frequency Rank of populations with significant associations of each SNP (Pairwise)")
+        "Frequency Rank of populations by significant associations of unique SNPs")
     """每个 SNP 在不同种族中与表型显著关联的种族计数"""
     ax.set_xlabel("SNP")
     ax.set_ylabel("Frequency")
@@ -734,7 +741,7 @@ def phenotype_ethnicity_pair_rank(
     save_path: str,
 ) -> pl.LazyFrame:
     """
-    Calculate the frequency ranking of phenotype-ethnicity pairs (no duplication).
+    Calculate the frequency ranking of phenotypes by ethnicity pairs (no duplication).
 
     Args:
         result_lf (pl.LazyFrame): Input LazyFrame containing GWAS results with SNP and ethnicity data.

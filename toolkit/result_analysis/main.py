@@ -21,6 +21,10 @@ if __name__ == "__main__":
     results_lf = libutils.read_gwas_results(args.input)
     reference_lf = libutils.read_reference_data(args.phenotype_reference)
 
+    if results_lf.collect().height == 0:
+        print("No results to analyze.")
+        sys.exit(0)
+
     # sns.set_style("whitegrid")
     plt.style.use("seaborn-v0_8-whitegrid")
 
