@@ -42,6 +42,9 @@ def divide_pop_by_ethnic(
         ethnic codings to their meanings.
     loose_filter: bool
         If True, each coding is mapped to its parent ethnic group before filtering.
+        If False, only fine-grained (leaf) ethnic groups are computed: nodes
+        that appear as a parent of other nodes (e.g. "White", "Asian or Asian
+        British") are excluded.
 
     Returns
     -------
@@ -109,7 +112,14 @@ def divide_pop_by_ethnic(
             ).rename({"node_id": "target_coding"})
         case False | None:
             print("No loose ethnic coding")
-            eth_ref2 = eth_ref.select(
+            # Strict mode: only fine-grained (leaf) groups are computed. A
+            # node is a leaf when no other node lists it as its parent, so
+            # general groups such as "White" or "Asian or Asian British" are
+            # excluded, while childless top nodes like "Chinese" are kept.
+            parent_ids = eth_ref.get_column("parent_id").unique().to_list()
+            eth_ref2 = eth_ref.filter(
+                ~pl.col.node_id.is_in(parent_ids)
+            ).select(
                 "node_id", "meaning"
             ).rename({"node_id": "target_coding"})
 
