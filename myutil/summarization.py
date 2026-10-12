@@ -210,10 +210,13 @@ def _concat_qassoc_mperm_mean(
             {"EMP1": "PERM_P_1", "EMP2": "PERM_P_2"}
         )
 
+        # Left join: every tested SNP stays in the summary even when the mperm
+        # report is missing variants; their PERM_P_* are null and never pass
+        # the significance filter.  An inner join would silently drop them.
         qassoc_df = qassoc_df.join(
             mperm_df,
             on=["CHR", "SNP"],
-            how="inner",
+            how="left",
         )
 
     qassoc_df = qassoc_df.with_columns(
@@ -229,6 +232,8 @@ def _concat_qassoc_mperm_mean(
 
         assert qt_means_mean_df.height > 0
 
+        # Left join for the same reason as the mperm join above: SNPs absent
+        # from the qt-means report keep their row with null G11/G12/G22.
         qassoc_df = qassoc_df.join(
             qt_means_mean_df.select(
                 pl.col("CHR"),
@@ -238,7 +243,7 @@ def _concat_qassoc_mperm_mean(
                 pl.col("G22"),
             ),
             on=["CHR", "SNP"],
-            how="inner",
+            how="left",
         )
 
     else:
