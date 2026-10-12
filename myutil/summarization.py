@@ -575,9 +575,10 @@ def generate_regression_summary(
 
     Writes ``<output_prefix>-assoc.tsv`` (all variants) and
     ``<output_prefix>-assoc-significant.tsv`` (variants passing the significance
-    threshold).  Significance uses ``PERM_P_2`` (max(T) familywise-corrected
-    empirical p-value from PLINK permutation) when the mperm file is present,
-    otherwise ``P'`` (Bonferroni-corrected raw p-value ``P * bonferroni_n``).
+    threshold).  Significance is decided per result: ``PERM_P_2`` (max(T)
+    familywise-corrected empirical p-value from PLINK permutation) when that
+    result's mperm file was loaded, otherwise ``P'`` (Bonferroni-corrected raw
+    p-value ``P * bonferroni_n``).
 
     The 7th column of a regression report is the regression coefficient
     (``--linear``) or the odds ratio (``--logistic``); it is normalised to a
@@ -598,7 +599,7 @@ def generate_regression_summary(
         output_prefix (str): Prefix for the output files.
     """
     concat_list: list[pl.DataFrame] = []
-    has_mperm = any(r.mperm_path is not None for r in regression_results)
+    sig_keys_list: list[pl.DataFrame] = []
 
     for res in regression_results:
         try:
@@ -620,13 +621,18 @@ def generate_regression_summary(
             .alias("P'")
         )
 
+        mperm_loaded = False
         if res.mperm_path is not None:
             try:
                 mperm_df = _parse_regression_mperm_file(res.mperm_path).rename(
                     {"EMP1": "PERM_P_1", "EMP2": "PERM_P_2"}
                 )
+                mperm_loaded = True
             except FileNotFoundError:
-                schema = {"CHR": pl.String, "SNP": pl.String, "PERM_P_1": pl.Float64, "PERM_P_2": pl.Float64}
+                # Must match the parsed mperm schema (SNP/PERM_P_1/PERM_P_2, no
+                # CHR): a CHR here would join in as CHR_right and break the
+                # vertical concat below.
+                schema = {"SNP": pl.String, "PERM_P_1": pl.Float64, "PERM_P_2": pl.Float64}
                 mperm_df = pl.DataFrame(schema=schema)
             # Attach the permutation p-values via a left join so the original
             # per-variant row order (each SNP's ADD/covariate rows together) is
@@ -658,6 +664,17 @@ def generate_regression_summary(
             pl.lit(res.kind).alias("kind"),
         )
 
+        # Significance is called on this result's own corrected p-value:
+        # PERM_P_2 when its mperm data loaded, else the Bonferroni P'.
+        sig_keys_list.append(
+            regression_df.filter(
+                (pl.col("TEST") == "ADD")
+                & (pl.col("PERM_P_2" if mperm_loaded else "P'") < alpha)
+            )
+            .select("SNP", "phenotype", "gender", "ethnic")
+            .unique()
+        )
+
         concat_list.append(regression_df)
 
     if len(concat_list) == 0:
@@ -680,18 +697,14 @@ def generate_regression_summary(
     )
 
     # Significance is decided on the additive rows only (covariate rows have a
-    # null P'/PERM_P_2 and so never pass the filter on their own).  However, the
-    # covariate-effect rows (SEX, AGE, ...) for those significant SNPs should be
-    # retained in the significant report: after filtering the significant
-    # additive rows we extract their (SNP, phenotype, gender, ethnic) keys and
-    # join back to the full table, pulling in every TEST row belonging to the
-    # same (variant, group, phenotype) regression.
-    sig_col = "PERM_P_2" if has_mperm else "P'"
-    sig_keys = (
-        concat_df.filter((pl.col("TEST") == "ADD") & (pl.col(sig_col) < alpha))
-        .select("SNP", "phenotype", "gender", "ethnic")
-        .unique()
-    )
+    # null P'/PERM_P_2 and so never pass the filter on their own), each result
+    # on its own corrected p-value (PERM_P_2 with mperm data, P' otherwise).
+    # However, the covariate-effect rows (SEX, AGE, ...) for those significant
+    # SNPs should be retained in the significant report: the per-result
+    # (SNP, phenotype, gender, ethnic) keys collected above are joined back to
+    # the full table, pulling in every TEST row belonging to the same
+    # (variant, group, phenotype) regression.
+    sig_keys = pl.concat(sig_keys_list, how="vertical", rechunk=True).unique()
     if sig_keys.height > 0:
         sig_df = concat_df.join(
             sig_keys, on=["SNP", "phenotype", "gender", "ethnic"], how="inner"
