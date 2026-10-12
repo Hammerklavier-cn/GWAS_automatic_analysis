@@ -382,7 +382,11 @@ Returns:
         "--bfile", input_prefix,
         # force sex to be included as a covariant; include intercept in the report;
         # covariate effect rows are kept in the report (no 'hide-covar').
-        "--logistic", "intercept", "sex", "genotypic"
+        # no 'genotypic': it refits ADD under the joint additive+dominance model
+        # and makes the mperm p-values describe the 2-df genotypic test instead
+        # of the additive test, so they would not match the ADD rows they are
+        # joined to (its DOMDEV/GENO_2DF rows are dropped by the parser anyway).
+        "--logistic", "intercept", "sex"
     ] + ([f"mperm={mperm}"] if mperm else []) + \
     (["--covar", covariates, "keep-pheno-on-missing-cov"] if covariates else []) + \
     ["--pheno", phenotype_info_file] + \
@@ -433,7 +437,11 @@ def linear_regression(
         "--pheno", phenotype_info_file,
         # force sex to be included as a covariant; include intercept in the report;
         # covariate effect rows are kept in the report (no 'hide-covar').
-        "--linear", "intercept", "sex", "genotypic"
+        # no 'genotypic': it refits ADD under the joint additive+dominance model
+        # and makes the mperm p-values describe the 2-df genotypic test instead
+        # of the additive test, so they would not match the ADD rows they are
+        # joined to (its DOMDEV/GENO_2DF rows are dropped by the parser anyway).
+        "--linear", "intercept", "sex"
     ] + ([f"mperm={mperm}"] if mperm else []) \
     + (["--covar", covariates, "keep-pheno-on-missing-cov"] if covariates else []) \
     + ["--out", output_prefix]
